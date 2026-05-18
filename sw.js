@@ -1,11 +1,11 @@
-const CACHE_NAME = "findemes-v5";
+const CACHE_NAME = "findemes-v6";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
-  "main.js?v=5",
-  "App.js?v=5",
-  "cloud.js?v=5",
+  "main.js?v=6",
+  "App.js?v=6",
+  "cloud.js?v=6",
   "styles.css",
   "icons.js",
   "AuthPanel.js",
