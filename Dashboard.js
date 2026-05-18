@@ -16,7 +16,7 @@ export const Dashboard = ({ state }) => {
     <section class="hero-card">
       <div class="hero-top">
         <div>
-          <span class="eyebrow">${icon("wallet")} Saldo disponible</span>
+          <span class="eyebrow">${icon("wallet")} Posicion actual</span>
           <h1>${money(metrics.balance, currency)}</h1>
         </div>
         <button class="icon-btn" data-action="toggle-theme" aria-label="Cambiar tema">
@@ -24,14 +24,14 @@ export const Dashboard = ({ state }) => {
         </button>
       </div>
       <div class="hero-grid">
-        <div><span>Hoy</span><strong>${money(metrics.spentToday, currency)}</strong></div>
+        <div><span>Gasto hoy</span><strong>${money(metrics.spentToday, currency)}</strong></div>
         <div><span>Semana</span><strong>${money(metrics.spentWeek, currency)}</strong></div>
-        <div><span>Mes</span><strong>${money(metrics.spentMonth, currency)}</strong></div>
+        <div><span>Mes actual</span><strong>${money(metrics.spentMonth, currency)}</strong></div>
       </div>
       ${
         hasBudgetRisk
           ? `<div class="alert danger">${icon("alert")} Vas camino a superar el presupuesto mensual por ${money(Math.abs(prediction.difference), currency)}.</div>`
-          : `<div class="alert ${budgetStatus.level}">${icon("target")} Ritmo mensual: ${budgetStatus.label}. Proyectado ${money(prediction.projected, currency)}.</div>`
+          : `<div class="alert ${budgetStatus.level}">${icon("target")} Proyeccion mensual: ${budgetStatus.label}. Estimado ${money(prediction.projected, currency)}.</div>`
       }
     </section>
 

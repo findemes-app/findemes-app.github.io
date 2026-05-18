@@ -20,7 +20,7 @@ import {
   isCloudConfigured,
   loadCloudSession,
   saveRemoteState
-} from "./cloud.js?v=10";
+} from "./cloud.js?v=11";
 
 export class App {
   constructor(root) {
@@ -194,15 +194,6 @@ export class App {
           )
           .join("")}
       </nav>
-    `;
-  }
-
-  renderFloatingAction() {
-    return `
-      <div class="floating-actions">
-        <button class="float-btn income" data-action="open-income" aria-label="Agregar ingreso">${icon("plus")}</button>
-        <button class="float-btn" data-action="open-expense" aria-label="Agregar gasto">${icon("minus")}</button>
-      </div>
     `;
   }
 
