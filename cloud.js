@@ -24,16 +24,21 @@ export const normalizeLogin = (value) => {
 
 export const loadCloudSession = () => {
   try {
-    const raw = localStorage.getItem(SESSION_KEY);
-    return raw ? JSON.parse(raw) : null;
+    localStorage.removeItem(SESSION_KEY);
+    sessionStorage.removeItem(SESSION_KEY);
   } catch {
-    return null;
+    // El login no se recuerda: cada entrada a la app pide usuario y contrasena.
   }
+  return null;
 };
 
 export const saveCloudSession = (session) => {
-  if (!session) localStorage.removeItem(SESSION_KEY);
-  else localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  try {
+    localStorage.removeItem(SESSION_KEY);
+    sessionStorage.removeItem(SESSION_KEY);
+  } catch {
+    // Sin persistencia de sesion.
+  }
 };
 
 export const cloudSignUp = async ({ login, password }) => {

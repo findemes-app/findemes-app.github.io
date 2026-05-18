@@ -20,20 +20,20 @@ import {
   isCloudConfigured,
   loadCloudSession,
   saveRemoteState
-} from "./cloud.js?v=3";
+} from "./cloud.js?v=4";
 
 export class App {
   constructor(root) {
     this.root = root;
-    this.state = loadState();
+    this.state = normalizeState(null);
     this.ui = {
       view: this.viewFromHash(),
       modal: null,
       editingId: null,
       toast: "",
-      showAuth: !loadCloudSession(),
+      showAuth: true,
       localOnly: false,
-      cloudSession: loadCloudSession(),
+      cloudSession: null,
       cloudSync: "idle",
       auth: { mode: "signin", login: "" },
       filters: { period: "month", from: todayISO(), to: todayISO(), category: "", paymentMethod: "" },
@@ -46,7 +46,7 @@ export class App {
   start() {
     this.bindInstallPrompt();
     window.addEventListener("popstate", () => this.applyHistoryState());
-    this.restoreCloudSession();
+    loadCloudSession();
     this.render();
     this.root.addEventListener("click", (event) => this.handleClick(event));
     this.root.addEventListener("submit", (event) => this.handleSubmit(event));
@@ -341,6 +341,7 @@ export class App {
   }
 
   useLocal() {
+    this.state = loadState();
     this.ui.localOnly = true;
     this.ui.showAuth = false;
     this.render();
@@ -369,6 +370,8 @@ export class App {
         this.state = normalizeState(remote);
         saveState(this.state);
       } else {
+        this.state = normalizeState(null);
+        saveState(this.state);
         await saveRemoteState(session, this.state);
       }
       this.ui.showAuth = false;
@@ -387,6 +390,9 @@ export class App {
     cloudSignOut();
     this.ui.cloudSession = null;
     this.ui.cloudSync = "idle";
+    this.ui.showAuth = true;
+    this.ui.localOnly = false;
+    this.state = resetState();
     this.toast("Sesion cerrada");
     this.render();
   }
