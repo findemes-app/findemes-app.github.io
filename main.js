@@ -1,4 +1,4 @@
-import { App } from "./App.js?v=7";
+import { App } from "./App.js?v=8";
 
 const root = document.querySelector("#app");
 const app = new App(root);
@@ -6,6 +6,6 @@ app.start();
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js?v=7").catch((error) => console.warn("Service worker no disponible", error));
+    navigator.serviceWorker.register("./sw.js?v=8").catch((error) => console.warn("Service worker no disponible", error));
   });
 }

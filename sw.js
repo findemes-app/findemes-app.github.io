@@ -1,11 +1,11 @@
-const CACHE_NAME = "findemes-v7";
+const CACHE_NAME = "findemes-v8";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
-  "main.js?v=7",
-  "App.js?v=7",
-  "cloud.js?v=7",
+  "main.js?v=8",
+  "App.js?v=8",
+  "cloud.js?v=8",
   "styles.css",
   "icons.js",
   "AuthPanel.js",
@@ -45,6 +45,11 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) {
+    event.respondWith(fetch(event.request));
+    return;
+  }
   event.respondWith(
     caches.match(event.request).then((cached) => {
       if (cached) return cached;

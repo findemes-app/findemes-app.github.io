@@ -69,7 +69,13 @@ export const fetchRemoteState = async (session) => {
   ensureConfigured();
   const response = await fetch(
     `${CLOUD_CONFIG.supabaseUrl}/rest/v1/user_states?user_id=eq.${session.user.id}&select=data,updated_at&limit=1`,
-    { headers: authHeaders(session.access_token) }
+    {
+      cache: "no-store",
+      headers: {
+        ...authHeaders(session.access_token),
+        "Cache-Control": "no-store"
+      }
+    }
   );
   if (!response.ok) throw new Error(await safeError(response, "No se pudo leer la nube"));
   const rows = await response.json();

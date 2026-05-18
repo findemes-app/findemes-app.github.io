@@ -20,7 +20,7 @@ import {
   isCloudConfigured,
   loadCloudSession,
   saveRemoteState
-} from "./cloud.js?v=7";
+} from "./cloud.js?v=8";
 
 export class App {
   constructor(root) {
