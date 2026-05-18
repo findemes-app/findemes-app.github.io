@@ -1,8 +1,8 @@
 const SESSION_KEY = "findemes-cloud-session-v1";
 
 export const CLOUD_CONFIG = {
-  supabaseUrl: "",
-  supabaseAnonKey: ""
+  supabaseUrl: "https://wkqeztkuwrxxgeynoqor.supabase.co",
+  supabaseAnonKey: "sb_publishable_i0jPw_1Icd7n1bGtFoSxHg_hDhzqFAH"
 };
 
 export const isCloudConfigured = () =>
