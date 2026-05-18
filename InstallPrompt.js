@@ -1,4 +1,4 @@
-import { icon } from "./icons.js?v=14";
+import { icon } from "./icons.js?v=15";
 
 export const InstallPrompt = ({ installAvailable, isStandalone }) => {
   if (isStandalone) return "";

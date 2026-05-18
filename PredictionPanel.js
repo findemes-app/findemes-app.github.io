@@ -1,11 +1,12 @@
-import { icon } from "./icons.js?v=14";
-import { money } from "./calculations.js?v=14";
-import { getPrediction } from "./prediction.js?v=14";
-import { IndependentModePanel } from "./IndependentModePanel.js?v=14";
+import { icon } from "./icons.js?v=15";
+import { money } from "./calculations.js?v=15";
+import { getPrediction } from "./prediction.js?v=15";
+import { getIndependentProjection } from "./independentMode.js?v=15";
 
 export const PredictionPanel = ({ state }) => {
   const { movements, settings } = state;
   const prediction = getPrediction(movements, settings);
+  const monotributo = getIndependentProjection(settings.independentMode);
   const currency = settings.currency;
   const riskClass = { bajo: "ok", medio: "warning", alto: "danger" }[prediction.risk];
   return `
@@ -86,6 +87,18 @@ export const PredictionPanel = ({ state }) => {
       }
     </section>
 
-    ${IndependentModePanel({ state })}
+    <section class="card monotributo-access">
+      <div class="section-head">
+        <div>
+          <span class="eyebrow">${icon("wallet")} Modo Monotributista</span>
+          <h2>Ingresos variables</h2>
+        </div>
+        <button class="ghost-btn small" data-action="open-independent-mode">Abrir</button>
+      </div>
+      <p class="large-copy">Calcula tu cierre de mes segun turnos, pacientes o servicios cobrados.</p>
+      <div class="alert ${monotributo.monthStatus.level}">
+        ${icon("alert")} Resultado estimado: <strong>${money(monotributo.estimatedResult, currency)}</strong> · ${monotributo.monthStatus.label}.
+      </div>
+    </section>
   `;
 };

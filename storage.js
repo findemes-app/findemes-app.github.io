@@ -1,4 +1,4 @@
-import { defaultIndependentMode, normalizeIndependentMode } from "./independentMode.js?v=14";
+import { defaultIndependentMode, normalizeIndependentMode } from "./independentMode.js?v=15";
 
 const STORAGE_KEY = "findemes-state-v1";
 

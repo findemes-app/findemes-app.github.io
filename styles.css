@@ -1609,6 +1609,14 @@ textarea:focus {
   gap: 18px;
 }
 
+.monotributo-access {
+  gap: 14px;
+}
+
+.independent-modal {
+  width: min(100%, 860px);
+}
+
 .independent-form {
   grid-template-columns: 1fr;
 }

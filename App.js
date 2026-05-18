@@ -1,18 +1,19 @@
-import { Dashboard } from "./Dashboard.js?v=14";
-import { AddExpenseModal } from "./AddExpenseModal.js?v=14";
-import { AddIncomeModal } from "./AddIncomeModal.js?v=14";
-import { MovementsList } from "./MovementsList.js?v=14";
-import { BudgetPanel } from "./BudgetPanel.js?v=14";
-import { PredictionPanel } from "./PredictionPanel.js?v=14";
-import { SettingsPanel } from "./SettingsPanel.js?v=14";
-import { CalculatorModal } from "./CalculatorModal.js?v=14";
-import { MonthlyHistoryPanel } from "./MonthlyHistoryPanel.js?v=14";
-import { AuthPanel } from "./AuthPanel.js?v=14";
-import { icon } from "./icons.js?v=14";
-import { getDashboardMetrics, money } from "./calculations.js?v=14";
-import { todayISO } from "./dateUtils.js?v=14";
-import { exportCSV, exportJSON, loadState, normalizeState, resetState, saveState } from "./storage.js?v=14";
-import { normalizeIndependentMode } from "./independentMode.js?v=14";
+import { Dashboard } from "./Dashboard.js?v=15";
+import { AddExpenseModal } from "./AddExpenseModal.js?v=15";
+import { AddIncomeModal } from "./AddIncomeModal.js?v=15";
+import { MovementsList } from "./MovementsList.js?v=15";
+import { BudgetPanel } from "./BudgetPanel.js?v=15";
+import { PredictionPanel } from "./PredictionPanel.js?v=15";
+import { SettingsPanel } from "./SettingsPanel.js?v=15";
+import { CalculatorModal } from "./CalculatorModal.js?v=15";
+import { MonthlyHistoryPanel } from "./MonthlyHistoryPanel.js?v=15";
+import { AuthPanel } from "./AuthPanel.js?v=15";
+import { IndependentModePanel } from "./IndependentModePanel.js?v=15";
+import { icon } from "./icons.js?v=15";
+import { getDashboardMetrics, money } from "./calculations.js?v=15";
+import { todayISO } from "./dateUtils.js?v=15";
+import { exportCSV, exportJSON, loadState, normalizeState, resetState, saveState } from "./storage.js?v=15";
+import { normalizeIndependentMode } from "./independentMode.js?v=15";
 import {
   cloudSignIn,
   cloudSignOut,
@@ -21,7 +22,7 @@ import {
   isCloudConfigured,
   loadCloudSession,
   saveRemoteState
-} from "./cloud.js?v=14";
+} from "./cloud.js?v=15";
 
 export class App {
   constructor(root) {
@@ -203,6 +204,7 @@ export class App {
     if (this.ui.modal === "expense") return AddExpenseModal({ settings: this.state.settings, movement });
     if (this.ui.modal === "income") return AddIncomeModal({ movement });
     if (this.ui.modal === "calculator") return CalculatorModal({ settings: this.state.settings, calculator: this.ui.calculator });
+    if (this.ui.modal === "independent") return IndependentModePanel({ state: this.state });
     if (this.ui.modal === "delete") return this.confirmModal("Eliminar movimiento", "Esta accion recalcula tus saldos y no se puede deshacer.", "delete-movement", "Eliminar");
     if (this.ui.modal === "reset") return this.confirmModal("Resetear datos", "Se borraran movimientos, presupuestos y categorias personalizadas.", "reset-data", "Resetear");
     if (this.ui.modal === "note") return this.noteModal(movement);
@@ -269,6 +271,7 @@ export class App {
       "open-expense": () => this.openModal("expense"),
       "open-income": () => this.openModal("income"),
       "open-calculator": () => this.openModal("calculator"),
+      "open-independent-mode": () => this.openModal("independent"),
       "auth-mode": () => this.setAuthMode(button.dataset.mode),
       "use-local": () => this.useLocal(),
       "show-auth": () => this.showAuth(),
@@ -490,7 +493,7 @@ export class App {
       this.toast("El porcentaje no puede superar 100%");
       return;
     }
-    this.updateSettings({ independentMode: normalizeIndependentMode(data) }, "Modo independiente guardado");
+    this.updateSettings({ independentMode: normalizeIndependentMode(data) }, "Modo monotributista guardado");
   }
 
   addCategory(form) {
