@@ -523,27 +523,6 @@ button:disabled {
   height: 19px;
 }
 
-.floating-actions {
-  position: fixed;
-  right: max(18px, calc((100vw - 740px) / 2 + 18px));
-  bottom: calc(92px + env(safe-area-inset-bottom));
-  z-index: 19;
-  display: grid;
-  gap: 10px;
-}
-
-.float-btn {
-  width: 58px;
-  height: 58px;
-  color: white;
-  background: var(--primary);
-  border-color: transparent;
-}
-
-.float-btn.income {
-  background: var(--income);
-}
-
 .fab-inline,
 .primary-btn,
 .ghost-btn {

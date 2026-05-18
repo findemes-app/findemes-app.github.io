@@ -20,7 +20,7 @@ import {
   isCloudConfigured,
   loadCloudSession,
   saveRemoteState
-} from "./cloud.js?v=9";
+} from "./cloud.js?v=10";
 
 export class App {
   constructor(root) {
@@ -137,7 +137,6 @@ export class App {
           }
         </div>
         ${this.ui.showAuth && !this.ui.localOnly ? "" : this.renderBottomNav()}
-        ${this.ui.showAuth && !this.ui.localOnly ? "" : this.renderFloatingAction()}
         ${this.renderModal()}
         ${this.ui.toast ? `<div class="toast">${this.ui.toast}</div>` : ""}
       </main>

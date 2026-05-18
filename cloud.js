@@ -68,7 +68,7 @@ export const cloudSignOut = () => saveCloudSession(null);
 export const fetchRemoteState = async (session) => {
   ensureConfigured();
   const response = await fetch(
-    `${CLOUD_CONFIG.supabaseUrl}/rest/v1/user_states?user_id=eq.${session.user.id}&select=data,updated_at&limit=1&_=${Date.now()}`,
+    `${CLOUD_CONFIG.supabaseUrl}/rest/v1/user_states?user_id=eq.${session.user.id}&updated_at=not.is.null&select=data,updated_at&limit=1`,
     {
       cache: "no-store",
       headers: {
