@@ -20,7 +20,7 @@ import {
   isCloudConfigured,
   loadCloudSession,
   saveRemoteState
-} from "./cloud.js?v=6";
+} from "./cloud.js?v=7";
 
 export class App {
   constructor(root) {
@@ -420,7 +420,7 @@ export class App {
     this.render();
   }
 
-  saveMovement(form, type) {
+  async saveMovement(form, type) {
     if (this.ui.saving) return;
     this.ui.saving = true;
     const data = Object.fromEntries(new FormData(form));
@@ -457,10 +457,10 @@ export class App {
     this.state.movements = existing
       ? this.state.movements.map((item) => (item.id === id ? movement : item))
       : [movement, ...this.state.movements];
-    this.persist(`${type === "expense" ? "Gasto" : "Ingreso"} guardado`);
     this.ui.modal = null;
     this.ui.editingId = null;
     this.ui.saving = false;
+    await this.persist(`${type === "expense" ? "Gasto" : "Ingreso"} guardado`);
     this.render();
   }
 
@@ -594,10 +594,27 @@ export class App {
     this.render();
   }
 
-  persist(message) {
+  async persist(message) {
     const result = saveState(this.state);
-    this.toast(result.ok ? message : "No se pudo guardar");
-    if (result.ok) this.syncSilently();
+    if (!result.ok) {
+      this.toast("No se pudo guardar");
+      return;
+    }
+    if (this.ui.cloudSession && isCloudConfigured()) {
+      try {
+        this.ui.cloudSync = "syncing";
+        this.render();
+        await saveRemoteState(this.ui.cloudSession, this.state);
+        this.ui.cloudSync = "synced";
+        this.toast(message);
+        return;
+      } catch (error) {
+        this.ui.cloudSync = "error";
+        this.toast(error.message || "No se pudo sincronizar con la nube");
+        return;
+      }
+    }
+    this.toast(message);
   }
 
   toast(message) {
