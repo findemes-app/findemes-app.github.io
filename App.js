@@ -20,7 +20,7 @@ import {
   isCloudConfigured,
   loadCloudSession,
   saveRemoteState
-} from "./cloud.js?v=4";
+} from "./cloud.js?v=5";
 
 export class App {
   constructor(root) {
@@ -392,7 +392,7 @@ export class App {
     this.ui.cloudSync = "idle";
     this.ui.showAuth = true;
     this.ui.localOnly = false;
-    this.state = resetState();
+    this.state = normalizeState(null);
     this.toast("Sesion cerrada");
     this.render();
   }
@@ -615,8 +615,10 @@ export class App {
       this.ui.cloudSync = "syncing";
       await saveRemoteState(this.ui.cloudSession, this.state);
       this.ui.cloudSync = "synced";
-    } catch {
+    } catch (error) {
       this.ui.cloudSync = "error";
+      this.toast(error.message || "No se pudo sincronizar con la nube");
+      this.render();
     }
   }
 }

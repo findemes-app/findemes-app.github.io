@@ -78,19 +78,38 @@ export const fetchRemoteState = async (session) => {
 
 export const saveRemoteState = async (session, state) => {
   ensureConfigured();
-  const response = await fetch(`${CLOUD_CONFIG.supabaseUrl}/rest/v1/user_states`, {
+  const body = JSON.stringify({
+    user_id: session.user.id,
+    data: state,
+    updated_at: new Date().toISOString()
+  });
+  const update = await fetch(`${CLOUD_CONFIG.supabaseUrl}/rest/v1/user_states?user_id=eq.${session.user.id}`, {
+    method: "PATCH",
+    headers: {
+      ...authHeaders(session.access_token),
+      Prefer: "return=minimal"
+    },
+    body
+  });
+  if (!update.ok) throw new Error(await safeError(update, "No se pudo sincronizar"));
+
+  const exists = await fetch(
+    `${CLOUD_CONFIG.supabaseUrl}/rest/v1/user_states?user_id=eq.${session.user.id}&select=user_id&limit=1`,
+    { headers: authHeaders(session.access_token) }
+  );
+  if (!exists.ok) throw new Error(await safeError(exists, "No se pudo verificar la sincronizacion"));
+  const rows = await exists.json();
+  if (rows.length) return;
+
+  const insert = await fetch(`${CLOUD_CONFIG.supabaseUrl}/rest/v1/user_states`, {
     method: "POST",
     headers: {
       ...authHeaders(session.access_token),
-      Prefer: "resolution=merge-duplicates,return=minimal"
+      Prefer: "return=minimal"
     },
-    body: JSON.stringify({
-      user_id: session.user.id,
-      data: state,
-      updated_at: new Date().toISOString()
-    })
+    body
   });
-  if (!response.ok) throw new Error(await safeError(response, "No se pudo sincronizar"));
+  if (!insert.ok) throw new Error(await safeError(insert, "No se pudo sincronizar"));
 };
 
 const parseAuthResponse = async (response, email) => {
