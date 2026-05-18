@@ -1,6 +1,6 @@
-import { icon } from "./icons.js";
-import { money } from "./calculations.js";
-import { formatDate } from "./dateUtils.js";
+import { icon } from "./icons.js?v=13";
+import { money } from "./calculations.js?v=13";
+import { formatDate } from "./dateUtils.js?v=13";
 
 export const RecurringExpensesPanel = ({ state }) => {
   const recurring = state.movements.filter((item) => item.recurring?.enabled);

@@ -1,5 +1,5 @@
-import { icon } from "./icons.js";
-import { monthlySummaries, money } from "./calculations.js";
+import { icon } from "./icons.js?v=13";
+import { monthlySummaries, money } from "./calculations.js?v=13";
 
 export const MonthlyHistoryPanel = ({ state }) => {
   const summaries = monthlySummaries(state.movements, state.settings);

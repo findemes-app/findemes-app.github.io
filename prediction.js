@@ -1,5 +1,5 @@
-import { daysInCurrentMonth, daysRemainingInMonth, parseLocalDate } from "./dateUtils.js";
-import { currentMonthExpenses, currentMonthIncome, historicalDailyAverage, totalByType } from "./calculations.js";
+import { daysInCurrentMonth, daysRemainingInMonth, parseLocalDate } from "./dateUtils.js?v=13";
+import { currentMonthExpenses, currentMonthIncome, historicalDailyAverage, totalByType } from "./calculations.js?v=13";
 
 export const countRemainingOccurrences = (movement, reference = new Date()) => {
   if (!movement.recurring?.enabled || movement.recurring?.paused || movement.type !== "expense") return 0;

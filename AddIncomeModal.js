@@ -1,5 +1,5 @@
-import { icon } from "./icons.js";
-import { todayISO } from "./dateUtils.js";
+import { icon } from "./icons.js?v=13";
+import { todayISO } from "./dateUtils.js?v=13";
 
 export const AddIncomeModal = ({ movement }) => {
   const editing = Boolean(movement);

@@ -1,5 +1,5 @@
-import { icon } from "./icons.js";
-import { money } from "./calculations.js";
+import { icon } from "./icons.js?v=13";
+import { money } from "./calculations.js?v=13";
 
 export const CalculatorModal = ({ settings, calculator }) => {
   const tab = calculator.tab || "quick";

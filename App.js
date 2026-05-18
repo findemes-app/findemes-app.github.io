@@ -1,17 +1,17 @@
-import { Dashboard } from "./Dashboard.js?v=12";
-import { AddExpenseModal } from "./AddExpenseModal.js?v=12";
-import { AddIncomeModal } from "./AddIncomeModal.js?v=12";
-import { MovementsList } from "./MovementsList.js?v=12";
-import { BudgetPanel } from "./BudgetPanel.js?v=12";
-import { PredictionPanel } from "./PredictionPanel.js?v=12";
-import { SettingsPanel } from "./SettingsPanel.js?v=12";
-import { CalculatorModal } from "./CalculatorModal.js?v=12";
-import { MonthlyHistoryPanel } from "./MonthlyHistoryPanel.js?v=12";
-import { AuthPanel } from "./AuthPanel.js?v=12";
-import { icon } from "./icons.js?v=12";
-import { getDashboardMetrics, money } from "./calculations.js?v=12";
-import { todayISO } from "./dateUtils.js?v=12";
-import { exportCSV, exportJSON, loadState, normalizeState, resetState, saveState } from "./storage.js?v=12";
+import { Dashboard } from "./Dashboard.js?v=13";
+import { AddExpenseModal } from "./AddExpenseModal.js?v=13";
+import { AddIncomeModal } from "./AddIncomeModal.js?v=13";
+import { MovementsList } from "./MovementsList.js?v=13";
+import { BudgetPanel } from "./BudgetPanel.js?v=13";
+import { PredictionPanel } from "./PredictionPanel.js?v=13";
+import { SettingsPanel } from "./SettingsPanel.js?v=13";
+import { CalculatorModal } from "./CalculatorModal.js?v=13";
+import { MonthlyHistoryPanel } from "./MonthlyHistoryPanel.js?v=13";
+import { AuthPanel } from "./AuthPanel.js?v=13";
+import { icon } from "./icons.js?v=13";
+import { getDashboardMetrics, money } from "./calculations.js?v=13";
+import { todayISO } from "./dateUtils.js?v=13";
+import { exportCSV, exportJSON, loadState, normalizeState, resetState, saveState } from "./storage.js?v=13";
 import {
   cloudSignIn,
   cloudSignOut,
@@ -20,7 +20,7 @@ import {
   isCloudConfigured,
   loadCloudSession,
   saveRemoteState
-} from "./cloud.js?v=12";
+} from "./cloud.js?v=13";
 
 export class App {
   constructor(root) {

@@ -1,5 +1,5 @@
-import { currentMonthExpenses, expensesByCategory, totalByType } from "./calculations.js";
-import { getPrediction } from "./prediction.js";
+import { currentMonthExpenses, expensesByCategory, totalByType } from "./calculations.js?v=13";
+import { getPrediction } from "./prediction.js?v=13";
 
 export const getBudgetStatus = (spent, budget, projected = spent) => {
   if (!budget || budget <= 0) return { ratio: 0, level: "neutral", label: "Sin presupuesto" };
