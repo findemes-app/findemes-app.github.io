@@ -1,17 +1,18 @@
-import { Dashboard } from "./Dashboard.js?v=13";
-import { AddExpenseModal } from "./AddExpenseModal.js?v=13";
-import { AddIncomeModal } from "./AddIncomeModal.js?v=13";
-import { MovementsList } from "./MovementsList.js?v=13";
-import { BudgetPanel } from "./BudgetPanel.js?v=13";
-import { PredictionPanel } from "./PredictionPanel.js?v=13";
-import { SettingsPanel } from "./SettingsPanel.js?v=13";
-import { CalculatorModal } from "./CalculatorModal.js?v=13";
-import { MonthlyHistoryPanel } from "./MonthlyHistoryPanel.js?v=13";
-import { AuthPanel } from "./AuthPanel.js?v=13";
-import { icon } from "./icons.js?v=13";
-import { getDashboardMetrics, money } from "./calculations.js?v=13";
-import { todayISO } from "./dateUtils.js?v=13";
-import { exportCSV, exportJSON, loadState, normalizeState, resetState, saveState } from "./storage.js?v=13";
+import { Dashboard } from "./Dashboard.js?v=14";
+import { AddExpenseModal } from "./AddExpenseModal.js?v=14";
+import { AddIncomeModal } from "./AddIncomeModal.js?v=14";
+import { MovementsList } from "./MovementsList.js?v=14";
+import { BudgetPanel } from "./BudgetPanel.js?v=14";
+import { PredictionPanel } from "./PredictionPanel.js?v=14";
+import { SettingsPanel } from "./SettingsPanel.js?v=14";
+import { CalculatorModal } from "./CalculatorModal.js?v=14";
+import { MonthlyHistoryPanel } from "./MonthlyHistoryPanel.js?v=14";
+import { AuthPanel } from "./AuthPanel.js?v=14";
+import { icon } from "./icons.js?v=14";
+import { getDashboardMetrics, money } from "./calculations.js?v=14";
+import { todayISO } from "./dateUtils.js?v=14";
+import { exportCSV, exportJSON, loadState, normalizeState, resetState, saveState } from "./storage.js?v=14";
+import { normalizeIndependentMode } from "./independentMode.js?v=14";
 import {
   cloudSignIn,
   cloudSignOut,
@@ -20,7 +21,7 @@ import {
   isCloudConfigured,
   loadCloudSession,
   saveRemoteState
-} from "./cloud.js?v=13";
+} from "./cloud.js?v=14";
 
 export class App {
   constructor(root) {
@@ -302,6 +303,7 @@ export class App {
     if (type === "auth") this.submitAuth(form);
     if (type === "settings") this.saveSettings(form);
     if (type === "budget" || type === "category-budgets") this.saveBudgetFromScreen();
+    if (type === "independent-mode") this.saveIndependentMode(form);
     if (type === "add-category") this.addCategory(form);
     if (type === "note") this.saveNote(form);
   }
@@ -475,6 +477,20 @@ export class App {
       });
     }
     this.updateSettings({ monthlyBudget, categoryBudgets }, "Presupuesto guardado");
+  }
+
+  saveIndependentMode(form) {
+    const data = Object.fromEntries(new FormData(form));
+    const hasNegative = Object.entries(data).some(([key, value]) => key !== "attendanceRate" && Number(value || 0) < 0);
+    if (hasNegative || Number(data.attendanceRate || 100) < 0) {
+      this.toast("Usa numeros positivos");
+      return;
+    }
+    if (Number(data.attendanceRate || 100) > 100) {
+      this.toast("El porcentaje no puede superar 100%");
+      return;
+    }
+    this.updateSettings({ independentMode: normalizeIndependentMode(data) }, "Modo independiente guardado");
   }
 
   addCategory(form) {

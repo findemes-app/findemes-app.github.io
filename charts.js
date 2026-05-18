@@ -1,4 +1,4 @@
-import { money } from "./calculations.js?v=13";
+import { money } from "./calculations.js?v=14";
 
 export const barList = (items, currency, emptyText = "Sin datos todavia") => {
   const max = Math.max(...items.map((item) => item.value), 1);

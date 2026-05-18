@@ -1604,6 +1604,23 @@ textarea:focus {
   background: color-mix(in srgb, var(--surface) 78%, transparent);
 }
 
+.independent-mode {
+  display: grid;
+  gap: 18px;
+}
+
+.independent-form {
+  grid-template-columns: 1fr;
+}
+
+.independent-form .primary-btn {
+  width: 100%;
+}
+
+.independent-metrics .metric-card span {
+  min-height: 34px;
+}
+
 @media (min-width: 860px) {
   .auth-layout {
     grid-template-columns: minmax(0, 1.05fr) minmax(360px, 0.72fr);
@@ -1617,6 +1634,16 @@ textarea:focus {
 
   .metric-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .independent-form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+  }
+
+  .independent-form .primary-btn {
+    grid-column: 1 / -1;
   }
 }
 

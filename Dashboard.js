@@ -1,8 +1,8 @@
-import { icon } from "./icons.js?v=13";
-import { money, expensesByCategory, dailyExpenseEvolution, incomeVsExpense } from "./calculations.js?v=13";
-import { getPrediction } from "./prediction.js?v=13";
-import { getBudgetStatus } from "./budgetUtils.js?v=13";
-import { barList, lineChart, donut } from "./charts.js?v=13";
+import { icon } from "./icons.js?v=14";
+import { money, expensesByCategory, dailyExpenseEvolution, incomeVsExpense } from "./calculations.js?v=14";
+import { getPrediction } from "./prediction.js?v=14";
+import { getBudgetStatus } from "./budgetUtils.js?v=14";
+import { barList, lineChart, donut } from "./charts.js?v=14";
 
 export const Dashboard = ({ state }) => {
   const { movements, settings, metrics } = state;

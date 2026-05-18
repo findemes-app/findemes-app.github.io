@@ -1,6 +1,6 @@
-import { icon } from "./icons.js?v=13";
-import { CategoryManager } from "./CategoryManager.js?v=13";
-import { RecurringExpensesPanel } from "./RecurringExpensesPanel.js?v=13";
+import { icon } from "./icons.js?v=14";
+import { CategoryManager } from "./CategoryManager.js?v=14";
+import { RecurringExpensesPanel } from "./RecurringExpensesPanel.js?v=14";
 
 export const SettingsPanel = ({ state }) => {
   const { settings } = state;

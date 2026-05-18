@@ -8,7 +8,7 @@ import {
   isThisMonth,
   isThisWeek,
   monthKey
-} from "./dateUtils.js?v=13";
+} from "./dateUtils.js?v=14";
 
 export const money = (value, currency = "ARS") =>
   new Intl.NumberFormat("es-AR", {

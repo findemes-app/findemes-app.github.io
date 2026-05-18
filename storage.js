@@ -1,3 +1,5 @@
+import { defaultIndependentMode, normalizeIndependentMode } from "./independentMode.js?v=14";
+
 const STORAGE_KEY = "findemes-state-v1";
 
 export const defaultCategories = [
@@ -34,7 +36,8 @@ export const defaultState = {
     categories: defaultCategories,
     categoryBudgets: {},
     paymentMethods: defaultPaymentMethods,
-    theme: "light"
+    theme: "light",
+    independentMode: defaultIndependentMode
   }
 };
 
@@ -74,7 +77,8 @@ export const normalizeState = (state) => {
       ...settings,
       categories,
       categoryBudgets: settings.categoryBudgets || {},
-      paymentMethods: settings.paymentMethods?.length ? settings.paymentMethods : defaultPaymentMethods
+      paymentMethods: settings.paymentMethods?.length ? settings.paymentMethods : defaultPaymentMethods,
+      independentMode: normalizeIndependentMode(settings.independentMode)
     }
   };
 };

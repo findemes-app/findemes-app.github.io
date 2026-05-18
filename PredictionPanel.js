@@ -1,6 +1,7 @@
-import { icon } from "./icons.js?v=13";
-import { money } from "./calculations.js?v=13";
-import { getPrediction } from "./prediction.js?v=13";
+import { icon } from "./icons.js?v=14";
+import { money } from "./calculations.js?v=14";
+import { getPrediction } from "./prediction.js?v=14";
+import { IndependentModePanel } from "./IndependentModePanel.js?v=14";
 
 export const PredictionPanel = ({ state }) => {
   const { movements, settings } = state;
@@ -84,5 +85,7 @@ export const PredictionPanel = ({ state }) => {
           : `<div class="empty mini">No hay gastos recurrentes pendientes este mes.</div>`
       }
     </section>
+
+    ${IndependentModePanel({ state })}
   `;
 };

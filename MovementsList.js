@@ -1,6 +1,6 @@
-import { icon } from "./icons.js?v=13";
-import { filterMovements, money } from "./calculations.js?v=13";
-import { formatDate, todayISO } from "./dateUtils.js?v=13";
+import { icon } from "./icons.js?v=14";
+import { filterMovements, money } from "./calculations.js?v=14";
+import { formatDate, todayISO } from "./dateUtils.js?v=14";
 
 export const MovementsList = ({ state }) => {
   const { movements, settings, filters } = state;
