@@ -1,0 +1,25 @@
+{
+  "name": "FindeMes - Gastos personales",
+  "short_name": "FindeMes",
+  "description": "Gestiona gastos, ingresos, presupuestos y predicciones mensuales sin salir de tu celular.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f4f0e8",
+  "theme_color": "#12312d",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
