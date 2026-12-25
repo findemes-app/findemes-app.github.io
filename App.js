@@ -62,7 +62,7 @@ export class App {
 
   viewFromHash() {
     const view = window.location.hash.replace("#", "");
-    return ["simulate", "cards", "dashboard", "movements", "budget", "prediction", "history", "settings"].includes(view) ? view : "dashboard";
+    return ["radar", "simulate", "cards", "dashboard", "movements", "budget", "prediction", "history", "settings"].includes(view) ? view : "dashboard";
   }
 
   applyHistoryState() {
@@ -391,7 +391,70 @@ export class App {
     result.scrollIntoView({block:"start"});
   }
 
+  radarPanel() {
+    return `<div class="page-head"><h1>Radar de ahorro</h1>
+      <button class="ghost-btn small" data-nav="dashboard">Inicio</button></div>
+      <div class="overview" style="grid-template-columns:minmax(0,1fr);max-width:660px;width:100%;margin:auto">
+        <section class="fd-box">
+          <label>¿Cuánto vas a gastar en el súper? (ARS)
+            <input id="radar-amount" type="number" inputmode="decimal" step="0.01" min="0.01" max="999999999" placeholder="Ingresá un importe"></label>
+          <label>¿Cómo pagás?
+            <select id="radar-method"><option value="">Todos los medios</option>
+              <option value="credit">Crédito Banco Provincia</option>
+              <option value="dni">Cuenta DNI · dinero en cuenta</option>
+              <option value="nfc">Cuenta DNI · Visa crédito NFC</option>
+            </select></label>
+          <div id="radar-results" aria-live="polite" style="display:grid;gap:14px">${this.radarResults()}</div>
+          <small>Estimaciones sobre productos elegibles. Revisá las condiciones antes de pagar. Última revisión del catálogo: 25/12/2026.</small>
+          <div class="fd-row">
+            <a style="color:var(--primary)" href="https://www.modo.com.ar/promos" target="_blank" rel="noopener noreferrer">Ver MODO ↗</a>
+            <a style="color:var(--primary)" href="https://www.bancoprovincia.com.ar/cuentadni/" target="_blank" rel="noopener noreferrer">Ver Cuenta DNI ↗</a>
+          </div>
+        </section>
+      </div>`;
+  }
+
+  radarResults(value="",method="",now=new Date()) {
+    const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Argentina/Buenos_Aires"}).format(now);
+    const base="https://www.bancoprovincia.com.ar/";
+    const detail=base+"cuentadni/contenidos/cdniBeneficios/detalle/";
+    // Fechas habilitadas individualmente. No extrapolar al mes siguiente.
+    const offers=[
+      {date:"2026-12-26",name:"Día, Carrefour, ChangoMás y La Anónima",rate:25,limit:20000,min:0,
+       methods:["credit","nfc"],how:"Banco Provincia · Visa o Mastercard crédito en un pago. Solo alimentos minoristas en locales adheridos de CABA y provincia de Buenos Aires. Tarjeta física o Cuenta DNI. NFC solo con Visa en Android.",
+       url:base+"mvc/web/beneficios_supermercados"},
+      {date:"2026-12-28",name:"Día",rate:20,min:0,methods:["nfc"],
+       how:"Presencial con Visa crédito de Banco Provincia en Cuenta DNI por NFC en Android. Sin tope.",url:detail+"dia"},
+      {date:"2026-12-30",name:"Carrefour",rate:10,min:20000,methods:["dni"],
+       how:"En caja con dinero en cuenta, QR de Cuenta DNI o Clave DNI. Excluye compras online y otras billeteras. Sin tope.",url:detail+"carrefour"}
+    ];
+    const amount=Math.round(Number(value)*100);
+    if(value!=="" && (!Number.isSafeInteger(amount)||amount<=0||amount>99999999900)) return "<p>Revisá el importe.</p>";
+    const fmt=n=>(n/100).toLocaleString("es-AR",{style:"currency",currency:"ARS",minimumFractionDigits:n%100?2:0});
+    const matches=offers.filter(o=>o.date>=today && (!method||o.methods.includes(method)))
+      .map(o=>({...o,saving:amount<o.min*100?0:Math.min(Math.round(amount*o.rate/100),(o.limit??Infinity)*100)}))
+      .sort((a,b)=>b.saving-a.saving||a.date.localeCompare(b.date));
+    if(!matches.length) return "<p>No hay promociones verificadas para esta selección. Consultá las fuentes oficiales abajo.</p>";
+    return matches.map((o,i)=>{
+      const when=o.date===today?"Hoy":parseLocalDate(o.date).toLocaleDateString("es-AR",{weekday:"long",day:"numeric",month:"short"});
+      const title=!amount?o.rate+"% de ahorro":!o.saving?"Mínimo "+fmt(o.min*100):"Podrías ahorrar "+fmt(o.saving);
+      return `<article style="border:1px solid var(--line);border-radius:18px;overflow:hidden">
+        <div style="padding:16px;background:${i===0?"#075543;color:white":"var(--surface-soft)"}">
+          <div style="text-transform:capitalize">${when} · ${o.rate}%</div>
+          <strong style="display:block;font-size:1.22rem;margin:6px 0">${title}</strong>
+          ${o.name}
+        </div>
+        <div style="padding:14px">
+          ${o.saving?`<b>Costo estimado: ${fmt(amount-o.saving)}</b>`:""}
+          <p>${o.how}</p>
+          <small>${o.limit?"Tope por compra: "+fmt(o.limit*100)+".":""} ${o.min?"Desde "+fmt(o.min*100)+".":""}</small>
+          <a style="color:var(--primary)" href="${o.url}" target="_blank" rel="noopener noreferrer">Condiciones ↗</a>
+        </div></article>`;
+    }).join("");
+  }
+
   renderView(viewState) {
+    if(this.ui.view==="radar") return this.radarPanel();
     if (this.ui.view === "simulate") return this.purchasePanel();
     if (this.ui.view === "cards") return this.cardsPanel();
     if (this.ui.view === "movements") return MovementsList({ state: viewState });
@@ -399,7 +462,7 @@ export class App {
     if (this.ui.view === "prediction") return PredictionPanel({ state: viewState });
     if (this.ui.view === "history") return MonthlyHistoryPanel({ state: viewState });
     if (this.ui.view === "settings") return SettingsPanel({ state: viewState });
-    return `<button class="primary-btn" data-nav="simulate">${icon("calculator")} ¿Me lo puedo comprar?</button>` + Dashboard({ state: viewState });
+    return `<div class="two-col"><button class="ghost-btn" data-nav="radar">${icon("target")} Radar de ahorro</button><button class="primary-btn" data-nav="simulate">${icon("calculator")} ¿Me lo puedo comprar?</button></div>` + Dashboard({ state: viewState });
   }
 
   renderBottomNav() {
@@ -561,6 +624,13 @@ export class App {
   }
 
   handleInput(event) {
+    if (["radar-amount","radar-method"].includes(event.target.id)) {
+      const input=this.root.querySelector("#radar-amount");
+      this.root.querySelector("#radar-results").innerHTML=input.validity.valid
+        ? this.radarResults(input.value,this.root.querySelector("#radar-method").value)
+        : "<p>Revisá el importe en pesos.</p>";
+      return;
+    }
     const target = event.target;
     if (target.form?.dataset.form==="plan") {
       const f=target.form.elements;
