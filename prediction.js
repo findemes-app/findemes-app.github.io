@@ -1,3 +1,4 @@
+import { toISODate, formatDate } from "./dateUtils.js?v=15";
 import { daysInCurrentMonth, daysRemainingInMonth, parseLocalDate } from "./dateUtils.js?v=15";
 import { currentMonthExpenses, currentMonthIncome, historicalDailyAverage, totalByType } from "./calculations.js?v=15";
 
@@ -6,14 +7,17 @@ export const countRemainingOccurrences = (movement, reference = new Date()) => {
 
   const anchor = parseLocalDate(movement.date);
   const monthEnd = new Date(reference.getFullYear(), reference.getMonth() + 1, 0);
+  if (anchor > monthEnd) return 0;
+  // La primera fecha cargada ya está incluida en el total del mes.
+  const startDay = Math.max(reference.getDate(), anchor > reference ? anchor.getDate() : 0);
   let count = 0;
 
   if (movement.recurring.frequency === "daily") {
-    return Math.max(monthEnd.getDate() - reference.getDate(), 0);
+    return Math.max(monthEnd.getDate() - startDay, 0);
   }
 
   if (movement.recurring.frequency === "weekly") {
-    for (let day = reference.getDate() + 1; day <= monthEnd.getDate(); day += 1) {
+    for (let day = startDay + 1; day <= monthEnd.getDate(); day += 1) {
       const candidate = new Date(reference.getFullYear(), reference.getMonth(), day);
       if (candidate.getDay() === anchor.getDay()) count += 1;
     }
@@ -22,7 +26,7 @@ export const countRemainingOccurrences = (movement, reference = new Date()) => {
 
   if (movement.recurring.frequency === "monthly") {
     const targetDay = Math.min(anchor.getDate(), monthEnd.getDate());
-    return targetDay > reference.getDate() ? 1 : 0;
+    return targetDay > startDay ? 1 : 0;
   }
 
   return 0;
@@ -46,9 +50,21 @@ export const getPrediction = (movements, settings, reference = new Date()) => {
   const elapsedDays = Math.max(reference.getDate(), 1);
   const remainingDays = daysRemainingInMonth(reference);
   const averageDaily = accumulated / elapsedDays;
-  const historyAverageDaily = historicalDailyAverage(movements, reference);
-  const blendedDaily = historyAverageDaily > 0 ? averageDaily * 0.65 + historyAverageDaily * 0.35 : averageDaily;
+  // Los gastos programados se cuentan por fecha, sin extrapolarlos a diario.
+  const fixed = new Set(["Alquiler", "Servicios", "Impuestos", "Gimnasio", "Tarjeta"]);
+  const variable = item => !String(item.id).startsWith("cuota-") && !item.recurring?.enabled && !fixed.has(item.category);
+  const dailyVariable = totalByType(expenses.filter(item =>
+    variable(item) && parseLocalDate(item.date) <= reference), "expense") / elapsedDays;
+  const historyAverageDaily = historicalDailyAverage(movements.filter(variable), reference);
+  const blendedDaily = historyAverageDaily > 0 ? dailyVariable * 0.65 + historyAverageDaily * 0.35 : dailyVariable;
   const pendingRecurring = getPendingRecurringExpenses(movements, reference);
+  const month = toISODate(reference).slice(0,7);
+  for (const row of installments(settings, movements)) {
+    if (!row.paid && row.date.slice(0,7) <= month) pendingRecurring.push({
+      description: "Tarjeta · cuota " + row.number + "/" + row.plan.count + " · " + formatDate(row.date),
+      occurrences: 1, pendingAmount: row.cents / 100
+    });
+  }
   const recurringPendingTotal = pendingRecurring.reduce((sum, item) => sum + item.pendingAmount, 0);
   const projected = accumulated + blendedDaily * remainingDays + recurringPendingTotal;
   const budget = Number(settings.monthlyBudget || 0);
@@ -79,3 +95,57 @@ export const getPrediction = (movements, settings, reference = new Date()) => {
     risk
   };
 };
+
+// El banco puede desplazar las fechas por feriados o por la acreditación de la compra.
+const dayInMonth = (base, offset, day) => {
+  const y = base.getFullYear(), m = base.getMonth() + offset;
+  return new Date(y, m, Math.min(day, new Date(y, m + 1, 0).getDate()));
+};
+
+export function firstDue(date, card) {
+  const purchase = parseLocalDate(date);
+  const closing = dayInMonth(purchase, purchase.getDate() > card.close ? 1 : 0, card.close);
+  const sameMonth = dayInMonth(closing, 0, card.due);
+  return toISODate(sameMonth > closing ? sameMonth : dayInMonth(closing, 1, card.due));
+}
+
+export function installments(settings, movements) {
+  const ids = new Set(movements.map(m => m.id));
+  return (settings.plans || []).flatMap(plan => {
+    if (!Number.isInteger(plan.count) || plan.count < 1 || plan.count > 120 ||
+        !Number.isSafeInteger(plan.cents) || plan.cents < plan.count ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(plan.first)) return [];
+    const first = parseLocalDate(plan.first);
+    return Array.from({length:plan.count}, (_,i) => {
+      const id = "cuota-" + plan.id + "-" + i;
+      const cents = Math.floor(plan.cents / plan.count) + Number(i < plan.cents % plan.count);
+      return { id, plan, number:i+1, cents, paid:ids.has(id) || !!plan.settled?.includes(i),
+        date:toISODate(dayInMonth(first, i, i ? plan.day : first.getDate())) };
+    });
+  }).sort((a,b) => a.date.localeCompare(b.date));
+}
+
+// Importes en centavos. No acumula sobrantes de un mes al siguiente.
+export function comparePurchase({movements, settings}, offer, reference = new Date()) {
+  const {cash, financed, count, first, day, free} = offer;
+  const current = toISODate(reference).slice(0,7);
+  const p = getPrediction(movements, settings, reference);
+  const balance = totalByType(movements,"income") - totalByType(movements,"expense");
+  const remaining = balance - (p.projected - p.accumulated);
+  const now = Math.round(100 * (p.budget ? Math.min(remaining,p.difference) : remaining));
+  const pending = installments(settings, movements).filter(r=>!r.paid);
+  const schedule = installments({plans:[{id:"preview",cents:financed,count,first,day}]}, []);
+  if (!schedule.length || first < toISODate(reference)) throw new Error("Revisá las cuotas y el primer vencimiento.");
+  const last = schedule.at(-1).date.slice(0,7);
+  const months = [];
+  for(let i=0;i<132;i++){
+    const key=toISODate(dayInMonth(reference,i,1)).slice(0,7);
+    const existing=pending.reduce((sum,r)=>sum+(r.date.slice(0,7)===key || (!i && r.date.slice(0,7)<key) ? r.cents : 0),0);
+    // La proyección de este mes ya reserva los pagos pendientes y vencidos.
+    const before=i ? free-existing : now;
+    const payment=schedule.find(r=>r.date.startsWith(key));
+    months.push({key,before,existing,payment,cash:before-(i?0:cash),credit:before-(payment?.cents||0)});
+    if(key===last) return {months,extra:financed-cash};
+  }
+  throw new Error("El primer vencimiento debe estar dentro de los próximos 12 meses.");
+}

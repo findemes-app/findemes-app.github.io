@@ -11,7 +11,8 @@ import { AuthPanel } from "./AuthPanel.js?v=15";
 import { IndependentModePanel } from "./IndependentModePanel.js?v=15";
 import { icon } from "./icons.js?v=15";
 import { getDashboardMetrics, money } from "./calculations.js?v=15";
-import { todayISO } from "./dateUtils.js?v=15";
+import { getPrediction, comparePurchase, installments, firstDue } from "./prediction.js?v=15";
+import { parseLocalDate, formatDate, todayISO } from "./dateUtils.js?v=15";
 import { exportCSV, exportJSON, loadState, normalizeState, resetState, saveState } from "./storage.js?v=15";
 import { normalizeIndependentMode } from "./independentMode.js?v=15";
 import {
@@ -49,8 +50,12 @@ export class App {
     this.bindInstallPrompt();
     window.addEventListener("popstate", () => this.applyHistoryState());
     loadCloudSession();
+    document.title="FindeMes 2.0";
     this.render();
     this.root.addEventListener("click", (event) => this.handleClick(event));
+    this.root.addEventListener("toggle",event=>{
+      if(event.target.id==="financing") event.target.querySelector("fieldset").disabled=!event.target.open;
+    },true);
     this.root.addEventListener("submit", (event) => this.handleSubmit(event));
     this.root.addEventListener("change", (event) => this.handleChange(event));
     this.root.addEventListener("input", (event) => this.handleInput(event));
@@ -58,7 +63,7 @@ export class App {
 
   viewFromHash() {
     const view = window.location.hash.replace("#", "");
-    return ["dashboard", "movements", "budget", "prediction", "history", "settings"].includes(view) ? view : "dashboard";
+    return ["salary","week", "radar", "simulate", "cards", "dashboard", "movements", "budget", "prediction", "history", "settings"].includes(view) ? view : "dashboard";
   }
 
   applyHistoryState() {
@@ -71,7 +76,9 @@ export class App {
   }
 
   navigate(view) {
+    this.ui.weekAmount=undefined;
     this.ui.view = view;
+    window.scrollTo(0,0);
     this.ui.modal = null;
     if (window.location.hash !== `#${view}`) {
       history.pushState({ view }, "", `#${view}`);
@@ -86,7 +93,7 @@ export class App {
       const remote = await fetchRemoteState(this.ui.cloudSession);
       if (remote) {
         this.state = normalizeState(remote);
-        saveState(this.state);
+
       } else {
         await saveRemoteState(this.ui.cloudSession, this.state);
       }
@@ -121,8 +128,9 @@ export class App {
         <header class="topbar">
           <div>
             <span class="app-mark">${icon("wallet")}</span>
-            <strong>FindeMes</strong>
+            <strong>FindeMes 2.0</strong>
           </div>
+          ${this.ui.showAuth && !this.ui.localOnly ? "" : '<button class="ghost-btn small" data-nav="cards">Tarjetas</button>'}
           <button class="icon-btn" data-action="open-calculator" aria-label="Calculadora">${icon("calculator")}</button>
         </header>
         <div class="content">
@@ -143,6 +151,8 @@ export class App {
         ${this.ui.toast ? `<div class="toast">${this.ui.toast}</div>` : ""}
       </main>
     `;
+    const panel=this.root.querySelector("#radar-live");
+    if(panel) this.loadRadarLinks(panel);
   }
 
   renderCloudBar() {
@@ -166,21 +176,588 @@ export class App {
     `;
   }
 
+  cardsPanel() {
+    const {settings, movements} = this.state;
+    const cards = settings.cards || [];
+    const rows = installments(settings, movements);
+    const pending = rows.filter(r => !r.paid);
+    const escape = s => String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll('"',"&quot;");
+    const fmt = cents => (cents/100).toLocaleString("es-AR",{style:"currency",currency:settings.currency});
+    const total = list => fmt(list.reduce((sum,r)=>sum+r.cents,0));
+    const months = [...new Set(pending.map(r=>r.date.slice(0,7)))];
+    return `
+      <div class="page-head"><h1>Tarjetas y cuotas</h1><button class="ghost-btn small" data-nav="dashboard">Inicio</button></div>
+      <div class="overview">
+        <section class="balance">
+          <span>Total pendiente</span><h1>${total(pending)}</h1>
+          <span>${pending.length ? (pending[0].date < todayISO() ? "Vencimiento atrasado" : "Próximo vencimiento") + " · " + formatDate(pending[0].date) + " · " + total(pending.filter(r=>r.date===pending[0].date)) : "Sin cuotas pendientes"}</span>
+        </section>
+        <section class="fd-box">
+          <h2>Mis tarjetas</h2>
+          ${cards.map((c,i)=>`<div class="fd-row"><b>${escape(c.name)}</b><span>Cierra el ${c.close} · Vence el ${c.due}</span>
+          ${!rows.some(r=>r.plan.card===c.id)?`<button data-action="remove-card" data-index="${i}">Quitar</button>`:""}</div>`).join("")}
+          <details ${cards.length?"":"open"}><summary>Agregar tarjeta</summary>
+          <form class="form-stack" data-form="card">
+            <label>Alias, sin números de tarjeta<input required name="alias" maxlength="28" placeholder="Visa del banco"></label>
+            <div class="two-col">
+              <label>Día de cierre<input type="number" required min="1" max="31" name="close"></label>
+              <label>Día de pago<input type="number" required min="1" max="31" name="due"></label>
+            </div>
+            <button type="submit">Guardar tarjeta</button>
+          </form></details>
+        </section>
+        ${cards.length?`<section class="fd-box"><h2>Registrar compra</h2>
+          
+          <form class="form-stack" data-form="plan">
+            <label>Tarjeta<select name="card">${cards.map((c,i)=>`<option value="${i}">${escape(c.name)}</option>`).join("")}</select></label>
+            <label>Concepto<input required maxlength="46" name="label" placeholder="Heladera"></label>
+            <label>Importe total (incluí intereses si hay)<input type="number" name="total" min="0.01" step="0.01" required></label>
+            <label>Cuotas<input type="number" name="count" min="1" max="120" value="3" required></label>
+            <label>Fecha de compra<input type="date" name="purchase" required max="${todayISO()}" value="${todayISO()}"></label>
+            <label>Primer vencimiento<input type="date" name="first" required value="${firstDue(todayISO(),cards[0])}"></label>
+            
+            <output aria-live="polite"></output>
+            <button type="submit">Guardar compra</button>
+          </form></section>`:""}
+        ${cards.length?`<section class="fd-box"><h2>Compromisos por mes</h2>
+          ${months.map(key=>{
+            const group=pending.filter(r=>r.date.startsWith(key));
+            return `<details ${key===months[0]?"open":""}><summary>${parseLocalDate(key+"-01").toLocaleDateString("es-AR",{month:"long",year:"numeric"})} · <b>${total(group)}</b></summary>
+            ${group.map(r=>`<article style="border-top:1px solid var(--line);padding:14px 0">
+              <b>${escape(r.plan.label)} · ${fmt(r.cents)}</b><br>
+              <span>${escape(cards.find(c=>c.id===r.plan.card)?.name)} · ${r.number}/${r.plan.count} · ${formatDate(r.date)}</span>
+              <div class="fd-row"><button data-action="pay-card" data-index="${rows.indexOf(r)}">Registrar pago</button>
+              <button data-action="settle-card" data-index="${rows.indexOf(r)}">Ya lo cargué</button></div>
+            </article>`).join("")}</details>`;
+          }).join("") || "<p>Sin compromisos pendientes.</p>"}
+          </section>`:""}
+        ${rows.length?`<section class="fd-box outlook"><h2>Compras</h2>
+          ${settings.plans.map((plan,i)=>`<details><summary>${escape(plan.label)} · ${fmt(plan.cents)} · ${formatDate(plan.purchase)}</summary>
+          ${rows.filter(r=>r.plan===plan).map(r=>`<div class="fd-row"><span>${r.number}/${plan.count} · ${formatDate(r.date)} · ${fmt(r.cents)} · ${r.paid?"Pagada":"Pendiente"}</span>
+          ${plan.settled?.includes(r.number-1)?`<button data-action="undo-card" data-index="${rows.indexOf(r)}">Reabrir</button>`:""}</div>`).join("")}
+          <button data-action="remove-plan" data-index="${i}">Quitar plan</button></details>`).join("")}</section>`:""}
+      </div>`;
+  }
+
+  saveCardForm(form) {
+    const data=Object.fromEntries(new FormData(form));
+    const cards=this.state.settings.cards||[];
+    if(form.dataset.form==="card"){
+      const name=data.alias.trim();
+      if(!name || /\d{6}/.test(name.replace(/\D/g,"")) || cards.some(c=>c.name.toLowerCase()===name.toLowerCase())){
+        return this.toast("Usá un alias único, sin números de tarjeta.");
+      }
+      return this.updateSettings({cards:[...cards,{id:crypto.randomUUID(),name,close:+data.close,due:+data.due}]},"Tarjeta agregada");
+    }
+    const c=cards[data.card], cents=Math.round(+data.total*100), count=+data.count;
+    if(!data.label.trim() || !Number.isSafeInteger(cents) || cents<count || data.first<data.purchase){
+      return this.toast("Revisá el concepto, el monto y las fechas.");
+    }
+    const plan={id:crypto.randomUUID(),card:c.id,label:data.label.trim(),purchase:data.purchase,
+      first:data.first,day:c.due,count,cents,settled:[]};
+    const plans=this.state.settings.plans||[];
+    if(plans.some(p=>["card","label","purchase","count","cents"].every(k=>p[k]===plan[k])) &&
+       !confirm("Ya hay una compra igual. ¿Agregar otra?")) return;
+    this.updateSettings({plans:[...plans,plan]},"Compra registrada");
+  }
+
+  cardAction(action, index) {
+    const {settings,movements}=this.state;
+    if(action==="remove-card"){
+      if(confirm("¿Quitar esta tarjeta?")) this.updateSettings({cards:settings.cards.filter((_,i)=>i!==index)},"Tarjeta eliminada");
+      return;
+    }
+    if(action==="remove-plan"){
+      if(confirm("¿Quitar el plan y sus compromisos? Los gastos ya registrados se conservan.")) this.updateSettings({plans:settings.plans.filter((_,i)=>i!==index)},"Plan eliminado");
+      return;
+    }
+    const row=installments(settings,movements)[index];
+    if(!row) return;
+    const {plan,number,cents,id,paid}=row;
+    if(action==="undo-card") plan.settled=plan.settled.filter(i=>i!==number-1);
+    else if(paid) return;
+    else if(action==="settle-card"){
+      if(!confirm("¿Marcar como pagada sin agregar un gasto?")) return;
+      plan.settled.push(number-1);
+    } else if(action==="pay-card"){
+      if(!confirm("¿Registrar hoy un gasto de "+(cents/100).toLocaleString("es-AR",{style:"currency",currency:settings.currency})+"? Si ya cargaste el resumen, cancelá y elegí «Ya lo cargué».")) return;
+      const time=new Date().toISOString();
+      movements.unshift({id,type:"expense",category:"Tarjeta",description:"Cuota "+number+"/"+plan.count+" · "+plan.label.replace(/[<>&"']/g,""),amount:cents/100,
+        date:todayISO(),paymentMethod:"Pago de tarjeta",recurring:{enabled:false},createdAt:time,updatedAt:time});
+    } else return;
+    this.updateSettings({plans:settings.plans},"Cuotas actualizadas");
+  }
+
+  purchasePanel() {
+    const cards = this.state.settings.cards || [];
+    const today = todayISO();
+    const initial = cards.length ? firstDue(today,cards[0]) : today;
+    const number = (label,name,min,step="0.01",value="") => `<label>${label}
+      <input name="${name}" type="number" inputmode="${step==="1"?"numeric":"decimal"}" required min="${min}" max="${name==="terms"?120:99999999999}" step="${step}" value="${value}" placeholder="0"></label>`;
+    return `<div class="page-head"><h1 style="font-size:clamp(1.35rem,5vw,2rem)">¿Me lo puedo comprar?</h1>
+      <button class="ghost-btn small" data-nav="dashboard">Inicio</button></div>
+      <div class="overview" style="width:min(100%,560px);margin:auto;grid-template-columns:minmax(0,1fr)">
+        <section class="fd-box">
+          <form class="form-stack" data-form="simulate">
+            ${number("¿Cuánto cuesta al contado?","cash","0.01")}
+            <div id="quick-answer" aria-live="polite"></div>
+            <details id="financing">
+            <summary style="padding:14px;cursor:pointer;font-weight:700;color:var(--primary);background:var(--surface-soft);border-radius:14px">Comparar con cuotas</summary>
+            <fieldset disabled style="display:grid;gap:14px;padding:16px 0 0;border:0;min-width:0;margin:0">
+            ${number("Total en cuotas, con intereses","financed","0.01")}
+            ${number("Cantidad de cuotas","terms","1","1",3)}
+            <label>Tarjeta<select name="source">
+              ${cards.map((c,i)=>`<option value="${i}">${String(c.name).replaceAll("&","&amp;").replaceAll("<","&lt;")}</option>`).join("")}
+              <option value="manual">Ingresar fecha manualmente</option>
+            </select></label>
+            <label>Primer vencimiento estimado<input type="date" name="first" required min="${today}" value="${initial}"></label>
+            
+            ${number("¿Cuánto te sobra por mes antes de pagar cuotas?","free","0")}
+            
+            <button type="submit" style="background:#076751;color:white;border-radius:14px;min-height:48px">Comparar opciones</button>
+            </fieldset>
+            <div id="comparison" style="display:grid;gap:12px;scroll-margin-top:85px" tabindex="-1" aria-live="polite"></div>
+            </details>
+          </form>
+        </section>
+      </div>`;
+  }
+
+  quickPurchase(form) {
+    const field=form.elements.cash;
+    const output=form.querySelector("#quick-answer");
+    if(!field.value || !field.validity.valid) {
+      output.innerHTML="<small>Ingresá un precio mayor a cero, con hasta dos decimales.</small>";
+      return;
+    }
+    const {settings,movements}=this.state;
+    if(!movements.length){
+      output.innerHTML='<p>Falta tu saldo para hacer la cuenta.</p><button type="button" data-action="open-income">Registrar ingreso</button>';
+      return;
+    }
+    const p=getPrediction(movements,settings);
+    const balance=getDashboardMetrics(movements,settings).balance;
+    const remaining=balance-(p.projected-p.accumulated);
+    const limited=p.budget>0 && p.difference<remaining;
+    const available=Math.round(100*(limited?p.difference:remaining));
+    const delta=available-Math.round(Number(field.value)*100);
+    const fmt=n=>(n/100).toLocaleString("es-AR",{style:"currency",currency:settings.currency,minimumFractionDigits:n%100?2:0});
+    const title=delta<0 ? "Te faltarían" : delta===0 ? "Llegás justo" : "Te quedarían";
+    output.innerHTML=`<div style="padding:22px;border-radius:18px;background:${delta<0?"#713332":"#075543"};color:white">
+      <b>${title}</b><div style="font-size:clamp(1.6rem,6vw,2.3rem);font-weight:750;margin:6px 0">${fmt(Math.abs(delta))}</div>
+      ${limited?(delta<0?"para no pasarte del presupuesto":"de tu presupuesto mensual"):"al cierre del mes, según tus registros"}
+      </div>
+      `;
+  }
+
+  compareForm(form) {
+    this.quickPurchase(form);
+    if(!form.querySelector("#financing").open) return;
+    const f=Object.fromEntries(new FormData(form));
+    const cents=n=>Math.round(Number(n)*100);
+    const card=this.state.settings.cards?.[f.source];
+    const result=this.root.querySelector("#comparison");
+    const cash=cents(f.cash), financed=cents(f.financed);
+    const moneyOf=n=>(n/100).toLocaleString("es-AR",{style:"currency",currency:this.state.settings.currency});
+    const label=r=>parseLocalDate(r.key+"-01").toLocaleDateString("es-AR",{month:"long",year:"numeric"});
+    let data;
+    try {
+      data=comparePurchase(this.state,{cash,financed,count:Number(f.terms),first:f.first,
+        day:card?.due || parseLocalDate(f.first).getDate(),free:cents(f.free)});
+    } catch(error) {
+      result.textContent=error.message;
+      result.focus();
+      return;
+    }
+    const {months,extra}=data;
+    const worst=k=>months.reduce((a,b)=>a[k]<=b[k]?a:b);
+    const a=worst("cash"), b=worst("credit");
+    const verdict=a.cash<0 && b.credit<0 ? "Hay déficit con ambas opciones" :
+      a.cash<0 ? "En cuotas llegás. Al contado te faltaría plata." :
+      b.credit<0 ? "Al contado llegás. En cuotas te faltaría plata." : "Ambas opciones entran en tu margen";
+    const verdictLine=(title,r,k)=>`<div><b>${title}</b><br>
+      <span>${label(r)} · ${r[k]<0?"Faltarían":"Quedarían"} ${moneyOf(Math.abs(r[k]))}</span></div>`;
+    result.innerHTML=`<h2>${verdict}</h2>
+      <p>${extra===0?"El precio total es el mismo.": "En cuotas pagarías "+moneyOf(Math.abs(extra))+(extra>0?" más.":" menos.")}</p>
+      <details><summary style="cursor:pointer">Ver detalle mes a mes</summary><p>Menor margen en cada opción</p>
+      ${verdictLine("Contado",a,"cash")}${verdictLine("Cuotas",b,"credit")}
+      
+      <h2>Margen por mes</h2>
+      ${months.map(r=>`<article style="border-top:1px solid var(--line);padding-top:12px">
+        <strong>${label(r)}</strong><br><small>Cuotas previas: ${moneyOf(r.existing)}</small><br>
+        <small>${r.payment?formatDate(r.payment.date)+" · cuota "+r.payment.number+" de "+f.terms+" · "+moneyOf(r.payment.cents):"Sin cuota nueva"}</small>
+        <div class="fd-pair">${["cash","credit"].map(k=>`<div><span>${k==="cash"?"Contado":"Cuotas"}</span><strong class="${r[k]<0?"over":""}">${moneyOf(r[k])}</strong></div>`).join("")}</div>
+      </article>`).join("")}
+      </details>`;
+    result.focus({preventScroll:true});
+    result.scrollIntoView({block:"start"});
+  }
+
+  modoDirectory(today,live) {
+    const key="findemes-modo-public-v1";
+    let snapshot={date:"2026-12-25",rows:[
+      ["Jumbo", "jumbo-noviembre26", "2027-03-28"],
+      ["ChangoMás", "changomas-noviembre26", "2027-03-31"],
+      ["DIA", "superdia-noviembre26", "2027-03-28"],
+      ["Makro", "makro-noviembre26", "2027-03-28"],
+      ["Transporte", "transportevqrinterior-nov26", "2027-01-31"],
+      ["Disco", "disco-noviembre26", "2027-03-31"],
+      ["La Anónima", "laanonima-noviembre26", "2027-04-30"],
+      ["COTO", "coto-noviembre26", "2027-02-28"],
+      ["Mayorista Nini", "mayoristanini-nov26", "2027-03-31"],
+      ["MasGo", "masgo-nov26", "2027-03-31"],
+      ["Farmacias", "10off-farmacias-jubilados-tdbna-abr24", "2027-02-20"],
+      ["Transporte", "20-transportevqr-macro-jun26", "2027-03-31"],
+      ["Arredo", "arredo-usuariosinterior-dic26", "2026-12-31"],
+      ["Combustibles WICO", "combustibles-wico-nov26", "2027-07-31"],
+      ["Diarco Pueblo", "diarcopueblo-pdv-nov26", "2027-02-28"],
+      ["EXTY", "exty-sep26", "2027-07-30"],
+      ["Mercado Municipal", "25-mercado-municipal-idt-supervielle-dic26", "2027-05-31"],
+      ["Supermercados", "30-corrientes-supermercados-ene26", "2027-03-31"],
+      ["Mercado Municipal", "20-mercado-municipal-rm-supervielle-dic26", "2027-05-31"],
+      ["Supermercados Almacor", "almacor-nov26", "2027-02-28"],
+      ["Americars", "americars-jun26", "2027-03-31"],
+      ["47 Street", "47street-nov26", "2027-07-31"],
+      ["Plataforma10", "plataforma10-dic26", "2027-03-31"],
+      ["Farmacias Vilela", "farmacia-vilela-oct26", "2027-03-31"],
+      ["Mizuno", "mizuno-dic26", "2027-03-31"],
+      ["BedTime", "bedtime-dic26", "2027-04-04"],
+      ["Openfarma", "openfarma-dic26", "2027-03-31"],
+      ["Under Armour", "underarmour-dic26", "2027-03-31"],
+      ["Almundo", "almundo-dic26", "2027-06-30"],
+      ["Viaja+", "6csi-vuelos-viajes-bna-viajes-jul26", "2026-12-30"],
+      ["Farmacity", "3-farmacity-bna-dic26", "2027-01-31"],
+      ["Comercios adheridos", "18-electro-navidad-galicia-dic26", "2026-12-31"],
+      ["Tienda Credicoop", "18-tiendacredicoop-credicoop-dic26", "2026-12-31"],
+      ["Farmacity", "6-farmacity-bna-dic26", "2027-01-31"],
+      ["Frávega", "9-fravega-icbc-jul26", "2027-03-31"],
+      ["Viaja+", "3csi-vuelos-bna-viajes-jul26", "2026-12-30"],
+      ["Viaja+", "9csi-vuelos-viajes-bna-viajes-jul26", "2026-12-30"],
+      ["Viaja+", "9csi-vuelos-bna-viajes-jul26", "2026-12-30"],
+      ["Viaja+", "3csi-vuelos-viajes-bna-viajes-jul26", "2026-12-30"],
+      ["Tienda Nova", "30off-tiendanova-comafi-unico-nov26", "2027-04-30"],
+      ["Granja Benedetti", "granja-benedetti-nov26", "2027-03-31"],
+      ["Paco Garcia", "pacogarcia-dic26", "2026-12-31"],
+      ["Showsport", "showsport-nov26", "2027-03-31"],
+      ["YPF", "30off-ypf4-macroselecta-jun26", "2027-04-30"],
+      ["Farmacity", "10off-farmacity-macro-nov26", "2027-05-31"]
+    ]};
+    try {
+      const previous=JSON.parse(localStorage.getItem(key)||"null");
+      if(previous?.date>snapshot.date && previous.date<=today && Array.isArray(previous.rows)) snapshot=previous;
+    } catch {}
+    if(live?.rows.length) {
+      try {localStorage.setItem(key,JSON.stringify(live));} catch {}
+      snapshot=live;
+    }
+    const age=Date.parse(today)-Date.parse(snapshot.date);
+    if(!Number.isFinite(age)||age<0||age>7*86400000) return [];
+    return snapshot.rows.filter(row=>Array.isArray(row)&&typeof row[0]==="string"&&
+      /^[a-zA-Z0-9_-]+$/.test(row[1])&&row[2]>=today).map(([name,slug,end])=>({
+      name,url:"https://www.modo.com.ar/promos/"+slug,end,source:"MODO",date:snapshot.date
+    }));
+  }
+
+  async loadRadarLinks(panel) {
+    try {
+      let feed;
+      try {
+      const previous=this.radarCache;
+      if(!previous || Date.now()-previous.at>600000) {
+        const response=await fetch("https://raw.githubusercontent.com/findemes-app/findemes-app.github.io/radar-data/radar.json",{
+          cache:"no-store",credentials:"omit",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(12000)
+        });
+        if(!response.ok) throw Error();
+        this.radarCache={at:Date.now(),data:await response.json()};
+      }
+      feed=this.radarCache.data;
+      const updated=feed.updated;
+      const age=Date.now()-Date.parse(updated);
+      if(!Number.isFinite(age)||age>36*3600000||age< -300000) throw Error();
+      } catch {
+        feed={updated:null,candidates:[],failed:["MODO","Cuenta DNI"]};
+      }
+      if(!panel.isConnected) return;
+      const {updated,candidates,failed}=feed;
+      const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Argentina/Buenos_Aires"}).format(new Date());
+      const modeRows=candidates.filter(r=>r.source==="MODO" && typeof r.name==="string" &&
+        /^https:\/\/www\.modo\.com\.ar\/promos\/[a-zA-Z0-9_-]+$/.test(r.url) && r.end>=today);
+      const offline=failed.includes("MODO") || !modeRows.length;
+      const directory=this.modoDirectory(today,offline?null:{
+        date:new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Argentina/Buenos_Aires"}).format(new Date(updated)),
+        rows:modeRows.map(r=>[r.name,r.url.split("/").pop(),r.end])
+      });
+      const links=[...directory,...candidates.filter(r=>r.source==="Cuenta DNI")];
+      const list=document.createElement("div");
+      const sources=["MODO","Cuenta DNI"];
+      let count=0;
+      for(const source of sources){
+        const group=document.createElement("details");
+        const title=document.createElement("summary");
+        group.append(title);
+        let size=0;
+        for(const row of links.slice(0,150)){
+          if(row.source!==source || typeof row.name!=="string" || !row.name.trim()) continue;
+          const allowed=source==="MODO"
+            ? /^https:\/\/www\.modo\.com\.ar\/promos\/[a-zA-Z0-9_-]+$/
+            : /^https:\/\/www\.bancoprovincia\.com\.ar\/cuentadni\/contenidos\/cdniBeneficios\/detalle\/[a-z0-9_]+$/;
+          if(!allowed.test(row.url)|| (row.end && row.end<today)) continue;
+          const link=document.createElement("a");
+          link.textContent=row.name.slice(0,100)+" ↗";
+          link.href=row.url;
+          link.target="_blank";
+          link.rel="noopener noreferrer";
+          link.style.cssText="display:block;padding:9px;color:var(--primary)";
+          group.append(link);
+          size++;
+        }
+        title.style.cssText="cursor:pointer;padding:12px 0;font-weight:650";
+        title.textContent=source+" · "+(failed.includes(source)?"Sin actualizar":size+" enlaces");
+        if(source==="MODO" && offline && size) {
+          title.textContent="MODO · "+size+" enlaces del "+formatDate(directory[0].date);
+          const warning=document.createElement("p");
+          warning.textContent="Sin actualización diaria. Estos enlaces pueden haber cambiado.";
+          title.after(warning);
+        }
+        count+=size;
+        list.append(group);
+      }
+      const note=document.createElement("small");
+      note.textContent="Consulta automática del "+new Date(updated).toLocaleDateString("es-AR",{timeZone:"America/Argentina/Buenos_Aires"})+".";
+      const search=document.createElement("input");
+      search.type="search";
+      search.placeholder="Buscar comercio";
+      search.setAttribute("aria-label","Buscar comercio");
+      const empty=document.createElement("small");
+      const normalize=text=>text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+      search.addEventListener("input",()=>{
+        const term=normalize(search.value.trim());
+        let found=0;
+        for(const group of list.children) {
+          let matches=0;
+          for(const link of group.querySelectorAll("a")) {
+            const visible=normalize(link.textContent).includes(term);
+            link.style.display=visible?"block":"none";
+            if(visible) matches++;
+          }
+          group.hidden=!!term && !matches;
+          group.open=!!term && !!matches;
+          found+=matches;
+        }
+        empty.textContent=term && !found?"Sin coincidencias.":"";
+      });
+      if(!updated) note.textContent="Sin conexión al catálogo diario. Verificá las condiciones en la fuente oficial.";
+      panel.replaceChildren(note,search,empty,list);
+    } catch {
+      panel.textContent="No hay un catálogo reciente. Consultá las fuentes oficiales.";
+    }
+  }
+
+  radarPanel() {
+    return `<div class="page-head"><h1>Radar de ahorro</h1>
+      <button class="ghost-btn small" data-nav="dashboard">Inicio</button></div>
+      <div class="overview" style="grid-template-columns:minmax(0,1fr);max-width:660px;width:100%;margin:auto">
+        <section class="fd-box">
+          <label>¿Cuánto vas a gastar en el súper? (ARS)
+            <input id="radar-amount" type="number" inputmode="decimal" step="0.01" min="0.01" max="999999999" placeholder="Ingresá un importe"></label>
+          <label>¿Cómo pagás?
+            <select id="radar-method"><option value="">Todos los medios</option>
+              <option value="credit">Crédito Banco Provincia</option>
+              <option value="dni">Cuenta DNI · dinero en cuenta</option>
+              <option value="nfc">Cuenta DNI · Visa crédito NFC</option>
+            </select></label>
+          <div id="radar-results" aria-live="polite" style="display:grid;gap:14px">${this.radarResults()}</div>
+          
+          <h2>Más beneficios para consultar</h2>
+          <div id="radar-live" aria-live="polite">Buscando enlaces recientes…</div>
+          <div class="fd-row">
+            <a style="color:var(--primary)" href="https://www.modo.com.ar/promos" target="_blank" rel="noopener noreferrer">Ver MODO ↗</a>
+            <a style="color:var(--primary)" href="https://www.bancoprovincia.com.ar/cuentadni/" target="_blank" rel="noopener noreferrer">Ver Cuenta DNI ↗</a>
+          </div>
+        </section>
+      </div>`;
+  }
+
+  radarResults(value="",method="",now=new Date()) {
+    const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Argentina/Buenos_Aires"}).format(now);
+    const amount=Math.round(Number(value)*100);
+    if(value!=="" && (!Number.isSafeInteger(amount)||amount<=0||amount>99999999900)) return "<p>Revisá el importe.</p>";
+    const fmt=n=>(n/100).toLocaleString("es-AR",{style:"currency",currency:"ARS",minimumFractionDigits:n%100?2:0});
+    const matches=this.rankedOffers(amount,method,today);
+    if(!matches.length) return "<p>Sin ofertas verificadas.</p>";
+    return matches.map((o,i)=>{
+      const when=o.date===today?"Hoy":parseLocalDate(o.date).toLocaleDateString("es-AR",{weekday:"long",day:"numeric",month:"short"});
+      const title=!amount?o.rate+"% de ahorro":!o.saving?"Mínimo "+fmt(o.min*100):"Podrías ahorrar "+fmt(o.saving);
+      return `<article style="border:1px solid var(--line);border-radius:18px;overflow:hidden">
+        <div style="padding:16px;background:${i===0?"#075543;color:white":"var(--surface-soft)"}">
+          <div style="text-transform:capitalize">${when} · ${o.rate}%</div>
+          <strong style="display:block;font-size:1.22rem;margin:6px 0">${title}</strong>
+          ${o.name}
+        </div>
+        <div style="padding:14px">
+          ${o.saving?`<b>Costo estimado: ${fmt(amount-o.saving)}</b>`:""}
+          <p>${o.how}</p>
+          <small>${o.limit?"Tope por compra: "+fmt(o.limit*100)+".":""} ${o.min?"Desde "+fmt(o.min*100)+".":""}</small>
+          <a style="color:var(--primary)" href="${o.url}" target="_blank" rel="noopener noreferrer">Condiciones ↗</a>
+        </div></article>`;
+    }).join("");
+  }
+
+  rankedOffers(amount,method,today) {
+    const base="https://www.bancoprovincia.com.ar/";
+    const detail=base+"cuentadni/contenidos/cdniBeneficios/detalle/";
+    // Fechas habilitadas individualmente. No extrapolar al mes siguiente.
+    const offers=[
+      {date:"2026-12-26",name:"Día, Carrefour, ChangoMás y La Anónima",rate:25,limit:20000,min:0,
+       methods:["credit","nfc"],how:"Banco Provincia · Visa o Mastercard crédito en un pago. Solo alimentos minoristas en locales adheridos de CABA y provincia de Buenos Aires. Tarjeta física o Cuenta DNI. NFC solo con Visa en Android.",
+       url:base+"mvc/web/beneficios_supermercados"},
+      {date:"2026-12-28",name:"Día",rate:20,min:0,methods:["nfc"],
+       how:"Presencial con Visa crédito de Banco Provincia en Cuenta DNI por NFC en Android. Sin tope.",url:detail+"dia"},
+      {date:"2026-12-30",name:"Carrefour",rate:10,min:20000,methods:["dni"],
+       how:"En caja con dinero en cuenta, QR de Cuenta DNI o Clave DNI. Excluye compras online y otras billeteras. Sin tope.",url:detail+"carrefour"}
+    ];
+    return offers.filter(o=>o.date>=today && (!method||o.methods.includes(method)))
+      .map(o=>({...o,saving:amount<o.min*100?0:Math.min(Math.round(amount*o.rate/100),(o.limit??Infinity)*100)}))
+      .sort((a,b)=>b.saving-a.saving||a.date.localeCompare(b.date));
+  }
+
+  weeklyPlan(now=new Date()){
+    const {movements,settings}=this.state;
+    const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Argentina/Buenos_Aires"}).format(now);
+    const offset=n=>new Date(Date.parse(today)+86400000*n).toISOString().slice(0,10);
+    const end=offset(6);
+    const shops=movements.filter(m=>m.type==="expense" && m.category==="Supermercado" && m.amount>0 && m.date<=today);
+    const sample=shops.filter(m=>m.date>=offset(-89)).map(m=>Math.round(m.amount*100)).sort((a,b)=>a-b);
+    const mid=Math.floor(sample.length/2);
+    const typical=settings.currency==="ARS" && sample.length>=3 ?
+      Math.round((sample[mid]+sample[Math.floor((sample.length-1)/2)])/2) : 0;
+    const due=installments(settings,movements).filter(r=>!r.paid && r.date<=end);
+    const receipts=shops.filter(m=>m.date>=offset(-6)).sort((a,b)=>b.date.localeCompare(a.date));
+    const saved=m=>{
+      const n=settings.pilotSavings?.[m.id];
+      return Number.isSafeInteger(n) && n>0 && n<=Math.round(m.amount*100)?n:0;
+    };
+    return {today,end,due,typical,receipts,saved,confirmed:receipts.reduce((v,m)=>v+saved(m),0)};
+  }
+
+  weeklyTip(plan,amount,method){
+    const fmt=n=>(n/100).toLocaleString("es-AR",{style:"currency",currency:"ARS",minimumFractionDigits:n%100?2:0});
+    const options=this.rankedOffers(amount,method,plan.today).filter(o=>o.date<=plan.end);
+    if(!options.length) return "<p>Sin ofertas esta semana.</p>";
+    if(!amount) return "<p>Ingresá el importe que pensás gastar para comparar los días disponibles.</p>";
+    const best=options[0];
+    if(!best.saving) return "<p>La compra no alcanza el mínimo de las promociones disponibles.</p>";
+    const when=best.date===plan.today?"Hoy":parseLocalDate(best.date).toLocaleDateString("es-AR",{weekday:"long",day:"numeric",month:"short"});
+    return `<div style="padding:18px;border-radius:18px;background:#075543;color:white">
+      <div>Podrías ahorrar</div><strong style="display:block;font-size:1.9rem;margin:5px 0">${fmt(best.saving)}</strong>
+      <div style="margin-bottom:6px">En una compra de ${fmt(amount)}</div>
+      <b style="text-transform:capitalize">${when}</b> · ${best.name}
+      <div style="margin-top:8px">${best.rate}% · Costo estimado ${fmt(amount-best.saving)}</div>
+      </div><p>${best.how}</p>
+      <a href="${best.url}" target="_blank" rel="noopener noreferrer" style="color:var(--primary)">Ver condiciones del banco ↗</a>`;
+  }
+
+  weeklyPanel(){
+    const plan=this.weeklyPlan();
+    const {settings}=this.state;
+    const fmt=n=>(n/100).toLocaleString("es-AR",{style:"currency",currency:settings.currency,minimumFractionDigits:n%100?2:0});
+    const sum=rows=>rows.reduce((v,r)=>v+r.cents,0);
+    const late=plan.due.filter(r=>r.date<plan.today);
+    const upcoming=plan.due.filter(r=>r.date>=plan.today);
+    const estimate=this.ui.weekAmount ?? plan.typical;
+    const methods={"":"Comparar todos","credit":"Crédito Banco Provincia","dni":"Cuenta DNI · dinero en cuenta","nfc":"Cuenta DNI · Visa crédito NFC"};
+    const method=Object.hasOwn(methods,settings.pilotMethod)?settings.pilotMethod:"";
+    const escape=v=>String(v).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll('"',"&quot;");
+    return `<div class="page-head"><h1>Tu semana</h1><button class="ghost-btn small" data-nav="dashboard">Inicio</button></div>
+    <div class="overview" style="grid-template-columns:minmax(0,1fr);width:min(100%,620px);margin:auto">
+      <section class="fd-box">
+        <div class="fd-row"><h2>Cuotas de los próximos 7 días</h2><button data-nav="cards">Ver tarjetas →</button></div>
+        ${late.length?`<b class="over">Vencidas sin registrar · ${fmt(sum(late))}</b>`:""}
+        ${upcoming.length?`<strong>Reservá ${fmt(sum(upcoming))}</strong>`:"<p>Sin vencimientos.</p>"}
+        ${plan.due.map(r=>`<div class="fd-row"><span>${formatDate(r.date)} · ${escape(r.plan.label)} · ${r.number}/${r.plan.count}</span><b>${fmt(r.cents)}</b></div>`).join("")}
+      </section>
+      <section class="fd-box">
+        <h2>¿Cuándo te conviene ir al súper?</h2>
+        <div id="week-tip" aria-live="polite" style="display:grid;gap:10px">${this.weeklyTip(plan,estimate,method)}</div>
+        <details ${estimate?"":"open"}><summary style="cursor:pointer;color:var(--primary);font-weight:650;padding:8px 0">${estimate?"Cambiar importe o medio de pago":"Configurar compra"}</summary>
+        <label>Compra prevista en pesos
+          <input id="week-amount" type="number" min="0.01" max="999999999" step="0.01" inputmode="decimal" placeholder="Ingresá un importe" value="${estimate?estimate/100:""}"></label>
+        
+        <label>Medio de pago
+          <select id="week-method">${Object.entries(methods).map(([key,name])=>`<option value="${key}" ${key===method?"selected":""}>${name}</option>`).join("")}</select></label>
+        </details>
+        
+        <button data-nav="radar">Ver otras opciones →</button>
+      </section>
+      <section class="fd-box">
+        <h2>Ahorro confirmado · últimos 7 días</h2><strong style="font-size:1.7rem">${fmt(plan.confirmed)}</strong>
+        
+        ${plan.receipts.length?plan.receipts.map((m,i)=>`<details><summary style="cursor:pointer;padding:10px 0">${formatDate(m.date)} · ${escape(m.description||"Supermercado")} · ${fmt(Math.round(m.amount*100))} · ${plan.saved(m)?fmt(plan.saved(m))+" ahorrados":"Confirmar"}</summary>
+          <form class="form-stack" data-form="week-save" data-id="${escape(m.id)}">
+            <label>Ahorro recibido (0 para quitar)<input type="number" required name="saving" inputmode="decimal" min="0" max="${Math.round(m.amount*100)/100}" step="0.01" value="${plan.saved(m)/100||""}"></label>
+            <button type="submit">Guardar ahorro</button>
+          </form></details>`).join(""):"<p>No hay compras de supermercado registradas en los últimos siete días.</p>"}
+      </section>
+    </div>`;
+  }
+
+  salaryPanel(){
+    const {settings,movements}=this.state;
+    const cur=settings.currency;
+    const fmt=n=>money(n/100,cur);
+    const now=parseLocalDate(todayISO());
+    const saved=settings.salaryPlan?.currency===cur?settings.salaryPlan:{};
+    const income=saved.income||0, fixed=saved.fixed||0;
+    const pending=installments(settings,movements).filter(r=>!r.paid);
+    const months=Array.from({length:7},(_,i)=>{
+      const d=new Date(now.getFullYear(),now.getMonth()+i,1);
+      const key=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0");
+      const dues=pending.filter(r=>r.date.startsWith(key));
+      const cards=dues.reduce((a,r)=>a+r.cents,0);
+      return {name:d.toLocaleDateString("es-AR",{month:"long",year:"numeric"}),dues,cards,free:income-fixed-cards};
+    });
+    const form=`<form class="form-stack" data-form="salary">
+      <label>Sueldo neto mensual<input required name="income" inputmode="decimal" type="number" min="0.01" step="0.01" max="99999999999" placeholder="0" value="${income/100||""}"></label>
+      <label>Gastos fijos sin cuotas<input name="fixed" inputmode="decimal" type="number" min="0" max="99999999999" step="0.01" placeholder="0" value="${fixed/100||""}"></label>
+      <button type="submit" class="primary-btn" style="background:#076751;color:white;padding:14px;border-radius:15px">Ver mis próximos 6 meses</button></form>`;
+    return `<div class="page-head"><h1 style="font-size:1.55rem">Tu sueldo futuro</h1><button class="ghost-btn small" data-nav="dashboard">Inicio</button></div>
+      <div class="overview" style="display:flex;flex-direction:column;width:min(100%,620px);margin:auto">
+      ${!income?`<section class="fd-box">${form}</section>`:`
+      <details class="card"><summary style="cursor:pointer">Sueldo ${fmt(income)} · Fijos ${fmt(fixed)} · Editar</summary>${form}</details>
+      ${months.slice(1).map((m,i)=>{
+        const change=i?months[i].cards-m.cards:0;
+        const percent=Math.round((fixed+m.cards)*100/income);
+        return `<section class="${i?"fd-box":"balance"}" style="gap:9px">
+          <div class="fd-row"><b style="text-transform:capitalize">${m.name}</b><span>${percent}% comprometido</span></div>
+          <strong style="font-size:1.5rem;${m.free<0?'color:'+(i?'var(--danger)':'#ffccbb'):''}">${m.free<0?"Te faltan":"Te quedan"} ${fmt(Math.abs(m.free))}</strong>
+          <div style="background:#92ad9e42;border-radius:10px;overflow:hidden"><div style="height:8px;width:${Math.min(100,percent)}%;background:${m.free<0?"#ed735d":i?"#159c76":"#ccfa99"}"></div></div>
+          ${change>0?`<b>Se liberan ${fmt(change)}</b>`:""}
+          ${m.dues.length?`<details><summary>Cuotas · ${fmt(m.cards)}</summary>${m.dues.map(r=>`<div class="fd-row"><span>${String(r.plan.label).replaceAll("&","&amp;").replaceAll("<","&lt;")} · ${r.number}/${r.plan.count}</span><b>${fmt(r.cents)}</b></div>`).join("")}</details>`:"<span>Sin cuotas cargadas</span>"}
+        </section>`;
+      }).join("")}`}
+      <button class="ghost-btn" data-nav="cards">Mis tarjetas →</button></div>`;
+  }
+
   renderView(viewState) {
+    if(this.ui.view==="salary") return this.salaryPanel();
+    if(this.ui.view==="week") return this.weeklyPanel();
+    if(this.ui.view==="radar") return this.radarPanel();
+    if (this.ui.view === "simulate") return this.purchasePanel();
+    if (this.ui.view === "cards") return this.cardsPanel();
     if (this.ui.view === "movements") return MovementsList({ state: viewState });
     if (this.ui.view === "budget") return BudgetPanel({ state: viewState });
     if (this.ui.view === "prediction") return PredictionPanel({ state: viewState });
     if (this.ui.view === "history") return MonthlyHistoryPanel({ state: viewState });
     if (this.ui.view === "settings") return SettingsPanel({ state: viewState });
-    return Dashboard({ state: viewState });
+    return Dashboard({state:viewState});
   }
 
   renderBottomNav() {
     const items = [
       ["dashboard", "home", "Inicio"],
-      ["movements", "list", "Movs"],
+      ["movements", "list", "Gastos"],
       ["budget", "target", "Presup."],
-      ["prediction", "chart", "Predic."],
+      ["salary", "chart", "Futuro"],
       ["history", "repeat", "Meses"],
       ["settings", "settings", "Ajustes"]
     ];
@@ -267,6 +844,7 @@ export class App {
     const action = button.dataset.action;
     if (!action) return;
 
+    if (["pay-card","settle-card","remove-card","remove-plan","undo-card"].includes(action)) return this.cardAction(action,Number(button.dataset.index));
     const actions = {
       "open-expense": () => this.openModal("expense"),
       "open-income": () => this.openModal("income"),
@@ -301,6 +879,22 @@ export class App {
     event.preventDefault();
     const form = event.target;
     const type = form.dataset.form;
+    if(type==="salary"){
+      const cents=k=>Math.round(Number(form.elements[k].value)*100);
+      this.updateSettings({salaryPlan:{currency:this.state.settings.currency,income:cents("income"),fixed:cents("fixed")}},"Guardado");
+      window.scrollTo(0,0);
+      return;
+    }
+    if(type==="week-save"){
+      const m=this.weeklyPlan().receipts.find(x=>x.id===form.dataset.id);
+      const n=Math.round(Number(form.elements.saving.value)*100);
+      if(!m || !Number.isSafeInteger(n) || n<0 || n>Math.round(m.amount*100)) return;
+      const pilotSavings={...this.state.settings.pilotSavings,[m.id]:n};
+      if(!n) delete pilotSavings[m.id];
+      return this.updateSettings({pilotSavings},"Ahorro actualizado");
+    }
+    if (type === "simulate") return this.compareForm(form);
+    if (type === "card" || type === "plan") return this.saveCardForm(form);
     if (type === "expense") this.saveMovement(form, "expense");
     if (type === "income") this.saveMovement(form, "income");
     if (type === "auth") this.submitAuth(form);
@@ -312,7 +906,24 @@ export class App {
   }
 
   handleChange(event) {
+    if(event.target.id==="week-method"){
+      this.state.settings.pilotMethod=event.target.value;
+      const input=this.root.querySelector("#week-amount");
+      const amount=input.value;
+      this.persist("Medio de pago guardado");
+      const fresh=this.root.querySelector("#week-amount");
+      if(fresh!==input){fresh.value=amount;this.handleInput({target:fresh});}
+      return;
+    }
     const target = event.target;
+    if (target.form?.dataset.form==="simulate" && target.name==="source") {
+      const card=this.state.settings.cards?.[target.value];
+      target.form.elements.first.value=card?firstDue(todayISO(),card):todayISO();
+    }
+    if (target.form?.dataset.form==="plan" && ["purchase","card"].includes(target.name)) {
+      const fields=target.form.elements;
+      if(fields.purchase.value) fields.first.value=firstDue(fields.purchase.value,this.state.settings.cards[fields.card.value]);
+    }
     if (target.dataset.filter) {
       this.ui.filters[target.dataset.filter] = target.value;
       this.render();
@@ -323,7 +934,32 @@ export class App {
   }
 
   handleInput(event) {
+    if(["week-amount","week-method"].includes(event.target.id)){
+      const input=this.root.querySelector("#week-amount");
+      const method=this.root.querySelector("#week-method").value;
+      this.ui.weekAmount=input.validity.valid?Math.round(Number(input.value)*100):0;
+      this.root.querySelector("#week-tip").innerHTML=input.validity.valid ?
+        this.weeklyTip(this.weeklyPlan(),Math.round(Number(input.value)*100),method):"<p>Revisá el importe.</p>";
+      return;
+    }
+    if (["radar-amount","radar-method"].includes(event.target.id)) {
+      const input=this.root.querySelector("#radar-amount");
+      this.root.querySelector("#radar-results").innerHTML=input.validity.valid
+        ? this.radarResults(input.value,this.root.querySelector("#radar-method").value)
+        : "<p>Revisá el importe en pesos.</p>";
+      return;
+    }
     const target = event.target;
+    if (target.form?.dataset.form==="plan") {
+      const f=target.form.elements;
+      const cents=Math.round(Number(f.total.value)*100), count=Number(f.count.value);
+      target.form.querySelector("output").textContent = cents>=count && count>0 && count<=120 && Number.isInteger(count)
+        ? "Primera cuota · " + (Math.ceil(cents/count)/100).toLocaleString("es-AR",{style:"currency",currency:this.state.settings.currency}) : "";
+    }
+    if(target.form?.dataset.form==="simulate") {
+      if(target.name==="cash") this.quickPurchase(target.form);
+      this.root.querySelector("#comparison").textContent="";
+    }
     if (target.dataset.calc !== undefined) {
       this.ui.calculator[target.name] = target.value;
       this.render();
@@ -336,6 +972,7 @@ export class App {
   }
 
   useLocal() {
+    this.ui.cloudSession=null;
     this.state = loadState();
     this.ui.localOnly = true;
     this.ui.showAuth = false;
@@ -343,6 +980,7 @@ export class App {
   }
 
   showAuth() {
+    this.ui.weekAmount=undefined;
     this.ui.localOnly = false;
     this.ui.showAuth = true;
     this.render();
@@ -359,16 +997,16 @@ export class App {
       this.render();
       const action = this.ui.auth.mode === "signup" ? cloudSignUp : cloudSignIn;
       const session = await action({ login: data.login, password: data.password });
-      this.ui.cloudSession = session;
       const remote = await fetchRemoteState(session);
       if (remote) {
         this.state = normalizeState(remote);
-        saveState(this.state);
+
       } else {
         this.state = normalizeState(null);
-        saveState(this.state);
+
         await saveRemoteState(session, this.state);
       }
+      this.ui.cloudSession=session;
       this.ui.showAuth = false;
       this.ui.localOnly = false;
       this.ui.cloudSync = "synced";
@@ -382,6 +1020,7 @@ export class App {
   }
 
   signOut() {
+    this.ui.weekAmount=undefined;
     cloudSignOut();
     this.ui.cloudSession = null;
     this.ui.cloudSync = "idle";
@@ -564,7 +1203,7 @@ export class App {
   }
 
   resetData() {
-    this.state = resetState();
+    this.state = this.ui.cloudSession ? normalizeState(null) : resetState();
     this.persist("Datos reseteados");
     this.ui.modal = null;
     this.render();
@@ -597,14 +1236,14 @@ export class App {
     }
   }
 
-  updateSettings(settings, message = "Configuracion guardada") {
+  updateSettings(settings, message = "Guardado") {
     this.state.settings = { ...this.state.settings, ...settings };
     this.persist(message);
     this.render();
   }
 
   async persist(message) {
-    const result = saveState(this.state);
+    const result = this.ui.cloudSession ? {ok:true} : saveState(this.state);
     if (!result.ok) {
       this.toast("No se pudo guardar");
       return;
