@@ -11,7 +11,7 @@ import { AuthPanel } from "./AuthPanel.js?v=15";
 import { IndependentModePanel } from "./IndependentModePanel.js?v=15";
 import { icon } from "./icons.js?v=15";
 import { getDashboardMetrics, money } from "./calculations.js?v=15";
-import { installments, firstDue } from "./prediction.js?v=15";
+import { comparePurchase, installments, firstDue } from "./prediction.js?v=15";
 import { parseLocalDate, formatDate, todayISO } from "./dateUtils.js?v=15";
 import { exportCSV, exportJSON, loadState, normalizeState, resetState, saveState } from "./storage.js?v=15";
 import { normalizeIndependentMode } from "./independentMode.js?v=15";
@@ -59,7 +59,7 @@ export class App {
 
   viewFromHash() {
     const view = window.location.hash.replace("#", "");
-    return ["cards", "dashboard", "movements", "budget", "prediction", "history", "settings"].includes(view) ? view : "dashboard";
+    return ["simulate", "cards", "dashboard", "movements", "budget", "prediction", "history", "settings"].includes(view) ? view : "dashboard";
   }
 
   applyHistoryState() {
@@ -281,14 +281,88 @@ export class App {
     this.updateSettings({plans:settings.plans},"Cuotas actualizadas");
   }
 
+  purchasePanel() {
+    const cards = this.state.settings.cards || [];
+    const today = todayISO();
+    const initial = cards.length ? firstDue(today,cards[0]) : today;
+    const number = (label,name,min,step="0.01",value="") => `<label>${label}
+      <input name="${name}" type="number" inputmode="${step==="1"?"numeric":"decimal"}" required min="${min}" max="${name==="terms"?120:99999999999}" step="${step}" value="${value}" placeholder="0"></label>`;
+    return `<div class="page-head"><h1 style="font-size:clamp(1.35rem,5vw,2rem)">¿Me lo puedo comprar?</h1>
+      <button class="ghost-btn small" data-nav="dashboard">Inicio</button></div>
+      <div class="overview">
+        <section class="fd-box">
+          <h2>Compará antes de gastar</h2>
+          <form class="form-stack" data-form="simulate">
+            ${number("Precio de contado","cash","0.01")}
+            ${number("Precio total en cuotas, con intereses incluidos","financed","0.01")}
+            ${number("Cantidad de cuotas","terms","1","1",3)}
+            <label>Tarjeta<select name="source">
+              ${cards.map((c,i)=>`<option value="${i}">${String(c.name).replaceAll("&","&amp;").replaceAll("<","&lt;")}</option>`).join("")}
+              <option value="manual">Ingresar fecha manualmente</option>
+            </select></label>
+            <label>Primer vencimiento estimado<input type="date" name="first" required min="${today}" value="${initial}"></label>
+            <small>Verificá la fecha con tu banco. En modo manual se repite ese día cada mes.</small>
+            ${number("Margen mensual desde el mes que viene","free","0")}
+            <small>Ingresá lo que te queda cada mes después de tus gastos habituales y del ahorro que querés reservar, antes de pagar las cuotas cargadas en FindeMes.</small>
+            <button type="submit" style="background:#076751;color:white;border-radius:14px;min-height:48px">Comparar opciones</button>
+          </form>
+        </section>
+        <section class="fd-box" id="comparison" style="scroll-margin-top:85px" tabindex="-1" aria-live="polite">
+          <h2>Impacto en tu bolsillo</h2><p>Vas a ver cuánto te quedaría cada mes con cada opción. Esta prueba no guarda compras ni modifica el saldo.</p>
+        </section>
+      </div>`;
+  }
+
+  compareForm(form) {
+    const f=Object.fromEntries(new FormData(form));
+    const cents=n=>Math.round(Number(n)*100);
+    const card=this.state.settings.cards?.[f.source];
+    const result=this.root.querySelector("#comparison");
+    const cash=cents(f.cash), financed=cents(f.financed);
+    const moneyOf=n=>(n/100).toLocaleString("es-AR",{style:"currency",currency:this.state.settings.currency});
+    const label=r=>parseLocalDate(r.key+"-01").toLocaleDateString("es-AR",{month:"long",year:"numeric"});
+    let data;
+    try {
+      data=comparePurchase(this.state,{cash,financed,count:Number(f.terms),first:f.first,
+        day:card?.due || parseLocalDate(f.first).getDate(),free:cents(f.free)});
+    } catch(error) {
+      result.textContent=error.message;
+      result.focus();
+      return;
+    }
+    const {months,extra}=data;
+    const worst=k=>months.reduce((a,b)=>a[k]<=b[k]?a:b);
+    const a=worst("cash"), b=worst("credit");
+    const verdict=a.cash<0 && b.credit<0 ? "Hay déficit con ambas opciones" :
+      a.cash<0 ? "En cuotas llegás. Al contado te faltaría plata." :
+      b.credit<0 ? "Al contado llegás. En cuotas te faltaría plata." : "Ambas opciones entran en tu margen";
+    const verdictLine=(title,r,k)=>`<div><b>${title}</b><br>
+      <span>${label(r)} · ${r[k]<0?"Faltarían":"Quedarían"} ${moneyOf(Math.abs(r[k]))}</span></div>`;
+    result.innerHTML=`<h2>${verdict}</h2>
+      <p>${extra===0?"El precio total es el mismo.": "En cuotas pagarías "+moneyOf(Math.abs(extra))+(extra>0?" más.":" menos.")}</p>
+      <b>Menor margen en cada opción</b>
+      ${verdictLine("Contado",a,"cash")}${verdictLine("Cuotas",b,"credit")}
+      <small>Este mes se usa el saldo registrado menos los gastos pendientes y estimados${this.state.settings.monthlyBudget?" y se respeta el presupuesto":""}. Después se descuenta del margen informado lo que ya debés en cuotas. No se arrastran saldos entre meses.</small>
+      <h2>Margen por mes</h2>
+      ${months.map(r=>`<article style="border-top:1px solid var(--line);padding-top:12px">
+        <strong>${label(r)}</strong><br><small>Cuotas previas: ${moneyOf(r.existing)}</small><br>
+        <small>${r.payment?formatDate(r.payment.date)+" · cuota "+r.payment.number+" de "+f.terms+" · "+moneyOf(r.payment.cents):"Sin cuota nueva"}</small>
+        <div class="fd-pair">${["cash","credit"].map(k=>`<div><span>${k==="cash"?"Contado":"Cuotas"}</span><strong class="${r[k]<0?"over":""}">${moneyOf(r[k])}</strong></div>`).join("")}</div>
+      </article>`).join("")}
+      <small>El cálculo termina en el último vencimiento. No comprueba el límite de la tarjeta ni el saldo del banco.</small>`;
+    result.focus({preventScroll:true});
+    if(window.innerWidth<800) result.scrollIntoView({block:"start"});
+  }
+
   renderView(viewState) {
+    if (this.ui.view === "simulate") return this.purchasePanel();
     if (this.ui.view === "cards") return this.cardsPanel();
     if (this.ui.view === "movements") return MovementsList({ state: viewState });
     if (this.ui.view === "budget") return BudgetPanel({ state: viewState });
     if (this.ui.view === "prediction") return PredictionPanel({ state: viewState });
     if (this.ui.view === "history") return MonthlyHistoryPanel({ state: viewState });
     if (this.ui.view === "settings") return SettingsPanel({ state: viewState });
-    return Dashboard({ state: viewState });
+    return `<button class="primary-btn" data-nav="simulate">${icon("calculator")} ¿Me lo puedo comprar?</button>` + Dashboard({ state: viewState });
   }
 
   renderBottomNav() {
@@ -418,6 +492,7 @@ export class App {
     event.preventDefault();
     const form = event.target;
     const type = form.dataset.form;
+    if (type === "simulate") return this.compareForm(form);
     if (type === "card" || type === "plan") return this.saveCardForm(form);
     if (type === "expense") this.saveMovement(form, "expense");
     if (type === "income") this.saveMovement(form, "income");
@@ -431,6 +506,10 @@ export class App {
 
   handleChange(event) {
     const target = event.target;
+    if (target.form?.dataset.form==="simulate" && target.name==="source") {
+      const card=this.state.settings.cards?.[target.value];
+      target.form.elements.first.value=card?firstDue(todayISO(),card):todayISO();
+    }
     if (target.form?.dataset.form==="plan" && ["purchase","card"].includes(target.name)) {
       const fields=target.form.elements;
       if(fields.purchase.value) fields.first.value=firstDue(fields.purchase.value,this.state.settings.cards[fields.card.value]);
@@ -451,6 +530,9 @@ export class App {
       const cents=Math.round(Number(f.total.value)*100), count=Number(f.count.value);
       target.form.querySelector("output").textContent = cents>=count && count>0 && count<=120 && Number.isInteger(count)
         ? "Primera cuota · " + (Math.ceil(cents/count)/100).toLocaleString("es-AR",{style:"currency",currency:this.state.settings.currency}) : "";
+    }
+    if(target.form?.dataset.form==="simulate") {
+      this.root.querySelector("#comparison").textContent="Compará de nuevo para ver los importes actualizados.";
     }
     if (target.dataset.calc !== undefined) {
       this.ui.calculator[target.name] = target.value;
