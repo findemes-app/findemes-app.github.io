@@ -3,6 +3,72 @@ import { money, expensesByCategory, dailyExpenseEvolution } from "./calculations
 import { getPrediction } from "./prediction.js?v=15";
 import { barList, lineChart } from "./charts.js?v=15";
 
+import { toISODate, formatDate } from "./dateUtils.js?v=15";
+
+const peso = cents => (cents / 100).toLocaleString("es-AR", {
+  style:"currency", currency:"ARS", minimumFractionDigits:cents % 100 ? 2 : 0
+});
+const safeText = value => String(value).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
+
+// Solo egresos ya registrados. La alerta nunca modifica el saldo ni el ahorro.
+export function smallPurchases(movements, settings, now=new Date()) {
+  if (settings.currency !== "ARS") return null;
+  const today=toISODate(now);
+  const month=today.slice(0,7);
+  const priorEnd=new Date(now.getFullYear(),now.getMonth(),0);
+  const days=Math.min(priorEnd.getDate(),now.getDate());
+  const previous=toISODate(priorEnd).slice(0,7);
+  const excluded=new Set(["tarjeta","alquiler","servicios","gimnasio","impuestos","ahorro","inversiones","transferencia","transferencias"]);
+  const groups=new Map();
+  let total=0, count=0, prior=0, comparable=0;
+  for(const item of movements) {
+    const cents=Math.round(Number(item.amount)*100);
+    if(item.type!=="expense" || !(cents>0 && cents<500000) || item.recurring?.enabled ||
+       String(item.id).startsWith("cuota-") || item.paymentMethod==="Pago de tarjeta" ||
+       !/^\d{4}-\d{2}-\d{2}$/.test(item.date) || item.date>today) continue;
+    const category=String(item.category || "Otros").trim();
+    if(excluded.has(category.toLowerCase())) continue;
+    const period=item.date.slice(0,7);
+    const inWindow=Number(item.date.slice(-2))<=days;
+    if(period===previous && inWindow) prior+=cents;
+    if(period!==month) continue;
+    if(inWindow) comparable+=cents;
+    total+=cents;
+    count++;
+    if(!groups.has(category)) groups.set(category,{category,amount:0,items:[]});
+    const group=groups.get(category);
+    group.amount+=cents;
+    group.items.push({date:item.date,description:item.description,cents});
+  }
+  const budget=Number(settings.monthlyBudget);
+  const threshold=budget>0 ? Math.min(2500000,Math.ceil(budget*2)) : 2500000;
+  if(count<5 || total<threshold) return null;
+  return {count,total,days,prior,comparable,groups:[...groups.values()].sort((a,b)=>b.amount-a.amount)};
+}
+
+function smallPurchaseNotice(movements,settings) {
+  const data=smallPurchases(movements,settings);
+  if(!data) return "";
+  const {total,count,days,prior,comparable,groups}=data;
+  const delta=comparable-prior;
+  return `<section class="fd-box outlook" id="small-spending">
+    <div class="fd-row"><h2>Compras chicas</h2><b>Este mes</b></div>
+    <div><strong style="font-size:1.65rem;letter-spacing:-.04em">${peso(total)}</strong>
+      <p>En ${count} compras de menos de $5.000 cada una.</p></div>
+    <div class="fd-row"><span>${safeText(groups[0].category)} · mayor gasto</span><b>${peso(groups[0].amount)}</b></div>
+    <details><summary style="cursor:pointer;color:var(--primary);font-weight:700">¿En qué se fue?</summary>
+      ${prior ? `<p style="margin:14px 0">Primeros ${days} días de cada mes: ${delta ? peso(Math.abs(delta))+(delta>0?" más":" menos"):"el mismo importe"} que el mes pasado, según tus registros.</p>` : ""}
+      ${groups.map(group=>`<details style="padding:12px 0;border-bottom:1px solid var(--line)">
+        <summary style="cursor:pointer">${safeText(group.category)} (${group.items.length}) · ${peso(group.amount)}</summary>
+        ${group.items.sort((a,b)=>b.date.localeCompare(a.date)).map(item=>`<div class="fd-row" style="margin:10px 0">
+          <span>${formatDate(item.date)} · ${safeText(item.description||group.category)}</span><b>${peso(item.cents)}</b></div>`).join("")}
+      </details>`).join("")}
+      <small>Se muestra desde 5 compras cuando suman $25.000 o el 2% de tu presupuesto mensual. No incluye cuotas identificadas, pagos recurrentes ni categorías de gastos fijos.</small>
+      <button data-nav="movements">Ver movimientos →</button>
+    </details>
+  </section>`;
+}
+
 export const Dashboard = ({ state }) => {
   const { movements, settings, metrics: m } = state;
   const p = getPrediction(movements, settings);
@@ -40,6 +106,7 @@ export const Dashboard = ({ state }) => {
         ` : `<p>Definí cuánto querés gastar este mes para ver tu margen diario después de los pagos pendientes.</p>`}
         <button data-nav="budget">${icon("target")} ${m.budget ? "Editar" : "Definir"} presupuesto</button>
       </section>
+      ${smallPurchaseNotice(movements,settings)}
       <section class="fd-box outlook">
         <div class="fd-row"><h2>Cierre estimado</h2><button data-nav="prediction">Ver proyección →</button></div>
         ${movements.length ? `<div class="fd-pair">${stat("Gasto previsto",p.projected)}${stat(p.projectedSavings < 0 ? "Déficit estimado" : "Ahorro estimado",Math.abs(p.projectedSavings))}</div>
