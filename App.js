@@ -393,8 +393,75 @@ export class App {
     result.scrollIntoView({block:"start"});
   }
 
+  modoDirectory(today,live) {
+    const key="findemes-modo-public-v1";
+    let snapshot={date:"2026-12-25",rows:[
+      ["Jumbo", "jumbo-noviembre26", "2027-03-28"],
+      ["ChangoMás", "changomas-noviembre26", "2027-03-31"],
+      ["DIA", "superdia-noviembre26", "2027-03-28"],
+      ["Makro", "makro-noviembre26", "2027-03-28"],
+      ["Transporte", "transportevqrinterior-nov26", "2027-01-31"],
+      ["Disco", "disco-noviembre26", "2027-03-31"],
+      ["La Anónima", "laanonima-noviembre26", "2027-04-30"],
+      ["COTO", "coto-noviembre26", "2027-02-28"],
+      ["Mayorista Nini", "mayoristanini-nov26", "2027-03-31"],
+      ["MasGo", "masgo-nov26", "2027-03-31"],
+      ["Farmacias", "10off-farmacias-jubilados-tdbna-abr24", "2027-02-20"],
+      ["Transporte", "20-transportevqr-macro-jun26", "2027-03-31"],
+      ["Arredo", "arredo-usuariosinterior-dic26", "2026-12-31"],
+      ["Combustibles WICO", "combustibles-wico-nov26", "2027-07-31"],
+      ["Diarco Pueblo", "diarcopueblo-pdv-nov26", "2027-02-28"],
+      ["EXTY", "exty-sep26", "2027-07-30"],
+      ["Mercado Municipal", "25-mercado-municipal-idt-supervielle-dic26", "2027-05-31"],
+      ["Supermercados", "30-corrientes-supermercados-ene26", "2027-03-31"],
+      ["Mercado Municipal", "20-mercado-municipal-rm-supervielle-dic26", "2027-05-31"],
+      ["Supermercados Almacor", "almacor-nov26", "2027-02-28"],
+      ["Americars", "americars-jun26", "2027-03-31"],
+      ["47 Street", "47street-nov26", "2027-07-31"],
+      ["Plataforma10", "plataforma10-dic26", "2027-03-31"],
+      ["Farmacias Vilela", "farmacia-vilela-oct26", "2027-03-31"],
+      ["Mizuno", "mizuno-dic26", "2027-03-31"],
+      ["BedTime", "bedtime-dic26", "2027-04-04"],
+      ["Openfarma", "openfarma-dic26", "2027-03-31"],
+      ["Under Armour", "underarmour-dic26", "2027-03-31"],
+      ["Almundo", "almundo-dic26", "2027-06-30"],
+      ["Viaja+", "6csi-vuelos-viajes-bna-viajes-jul26", "2026-12-30"],
+      ["Farmacity", "3-farmacity-bna-dic26", "2027-01-31"],
+      ["Comercios adheridos", "18-electro-navidad-galicia-dic26", "2026-12-31"],
+      ["Tienda Credicoop", "18-tiendacredicoop-credicoop-dic26", "2026-12-31"],
+      ["Farmacity", "6-farmacity-bna-dic26", "2027-01-31"],
+      ["Frávega", "9-fravega-icbc-jul26", "2027-03-31"],
+      ["Viaja+", "3csi-vuelos-bna-viajes-jul26", "2026-12-30"],
+      ["Viaja+", "9csi-vuelos-viajes-bna-viajes-jul26", "2026-12-30"],
+      ["Viaja+", "9csi-vuelos-bna-viajes-jul26", "2026-12-30"],
+      ["Viaja+", "3csi-vuelos-viajes-bna-viajes-jul26", "2026-12-30"],
+      ["Tienda Nova", "30off-tiendanova-comafi-unico-nov26", "2027-04-30"],
+      ["Granja Benedetti", "granja-benedetti-nov26", "2027-03-31"],
+      ["Paco Garcia", "pacogarcia-dic26", "2026-12-31"],
+      ["Showsport", "showsport-nov26", "2027-03-31"],
+      ["YPF", "30off-ypf4-macroselecta-jun26", "2027-04-30"],
+      ["Farmacity", "10off-farmacity-macro-nov26", "2027-05-31"]
+    ]};
+    try {
+      const previous=JSON.parse(localStorage.getItem(key)||"null");
+      if(previous?.date>snapshot.date && previous.date<=today && Array.isArray(previous.rows)) snapshot=previous;
+    } catch {}
+    if(live?.rows.length) {
+      try {localStorage.setItem(key,JSON.stringify(live));} catch {}
+      snapshot=live;
+    }
+    const age=Date.parse(today)-Date.parse(snapshot.date);
+    if(!Number.isFinite(age)||age<0||age>7*86400000) return [];
+    return snapshot.rows.filter(row=>Array.isArray(row)&&typeof row[0]==="string"&&
+      /^[a-zA-Z0-9_-]+$/.test(row[1])&&row[2]>=today).map(([name,slug,end])=>({
+      name,url:"https://www.modo.com.ar/promos/"+slug,end,source:"MODO",date:snapshot.date
+    }));
+  }
+
   async loadRadarLinks(panel) {
     try {
+      let feed;
+      try {
       const previous=this.radarCache;
       if(!previous || Date.now()-previous.at>600000) {
         const response=await fetch("https://raw.githubusercontent.com/findemes-app/findemes-app.github.io/radar-data/radar.json",{
@@ -403,11 +470,24 @@ export class App {
         if(!response.ok) throw Error();
         this.radarCache={at:Date.now(),data:await response.json()};
       }
-      if(!panel.isConnected) return;
-      const {updated,candidates,failed}=this.radarCache.data;
+      feed=this.radarCache.data;
+      const updated=feed.updated;
       const age=Date.now()-Date.parse(updated);
       if(!Number.isFinite(age)||age>36*3600000||age< -300000) throw Error();
+      } catch {
+        feed={updated:null,candidates:[],failed:["MODO","Cuenta DNI"]};
+      }
+      if(!panel.isConnected) return;
+      const {updated,candidates,failed}=feed;
       const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Argentina/Buenos_Aires"}).format(new Date());
+      const modeRows=candidates.filter(r=>r.source==="MODO" && typeof r.name==="string" &&
+        /^https:\/\/www\.modo\.com\.ar\/promos\/[a-zA-Z0-9_-]+$/.test(r.url) && r.end>=today);
+      const offline=failed.includes("MODO") || !modeRows.length;
+      const directory=this.modoDirectory(today,offline?null:{
+        date:new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Argentina/Buenos_Aires"}).format(new Date(updated)),
+        rows:modeRows.map(r=>[r.name,r.url.split("/").pop(),r.end])
+      });
+      const links=[...directory,...candidates.filter(r=>r.source==="Cuenta DNI")];
       const list=document.createElement("div");
       const sources=["MODO","Cuenta DNI"];
       let count=0;
@@ -416,7 +496,7 @@ export class App {
         const title=document.createElement("summary");
         group.append(title);
         let size=0;
-        for(const row of candidates.slice(0,150)){
+        for(const row of links.slice(0,150)){
           if(row.source!==source || typeof row.name!=="string" || !row.name.trim()) continue;
           const allowed=source==="MODO"
             ? /^https:\/\/www\.modo\.com\.ar\/promos\/[a-zA-Z0-9_-]+$/
@@ -433,12 +513,41 @@ export class App {
         }
         title.style.cssText="cursor:pointer;padding:12px 0;font-weight:650";
         title.textContent=source+" · "+(failed.includes(source)?"Sin actualizar":size+" enlaces");
+        if(source==="MODO" && offline && size) {
+          title.textContent="MODO · "+size+" enlaces del "+formatDate(directory[0].date);
+          const warning=document.createElement("p");
+          warning.textContent="Sin actualización diaria. Estos enlaces pueden haber cambiado.";
+          title.after(warning);
+        }
         count+=size;
         list.append(group);
       }
       const note=document.createElement("small");
-      note.textContent="Relevamiento del "+new Date(updated).toLocaleDateString("es-AR",{timeZone:"America/Argentina/Buenos_Aires"})+". Verificá vigencia, banco y tope. Estos enlaces no se usan para calcular el ahorro.";
-      panel.replaceChildren(note,list);
+      note.textContent="Consulta automática del "+new Date(updated).toLocaleDateString("es-AR",{timeZone:"America/Argentina/Buenos_Aires"})+". Verificá vigencia, banco y tope. Estos enlaces no se usan para calcular el ahorro.";
+      const search=document.createElement("input");
+      search.type="search";
+      search.placeholder="Buscar comercio";
+      search.setAttribute("aria-label","Buscar comercio");
+      const empty=document.createElement("small");
+      const normalize=text=>text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+      search.addEventListener("input",()=>{
+        const term=normalize(search.value.trim());
+        let found=0;
+        for(const group of list.children) {
+          let matches=0;
+          for(const link of group.querySelectorAll("a")) {
+            const visible=normalize(link.textContent).includes(term);
+            link.style.display=visible?"block":"none";
+            if(visible) matches++;
+          }
+          group.hidden=!!term && !matches;
+          group.open=!!term && !!matches;
+          found+=matches;
+        }
+        empty.textContent=term && !found?"Sin coincidencias.":"";
+      });
+      if(!updated) note.textContent="Sin conexión al catálogo diario. Verificá las condiciones en la fuente oficial.";
+      panel.replaceChildren(note,search,empty,list);
     } catch {
       panel.textContent="No hay un catálogo reciente. Consultá las fuentes oficiales.";
     }
