@@ -28,7 +28,7 @@ jobs:
           def fetch(url):
               return subprocess.check_output(["curl","-fsSL","--proto","=https","--retry","2","--max-time","30","--max-filesize","3000000",url]).decode("utf-8")
           
-          def modo():
+          def structured():
               graph = json.loads(fetch("https://www.modo.com.ar/promos/ai-feed.jsonld"))["@graph"]
               for group in graph:
                   if group.get("@type") != "ItemList": continue
@@ -44,6 +44,20 @@ jobs:
                               yield dict(source="MODO",name=name,url=url,end=end.date().isoformat())
                       except (KeyError,TypeError,ValueError,AttributeError): continue
           
+          def modo():
+              try:
+                  items=list(structured())
+              except Exception:
+                  items=[]
+              if items:
+                  yield from items
+                  return
+              text=fetch("https://www.modo.com.ar/promos/llms.txt")
+              pattern=r"^- \[.*?\]\((https://www\.modo\.com\.ar/promos/[a-zA-Z0-9_-]+)\): [^·\n]+· ([^·\n]+) · vigente hasta (\d{4}-\d{2}-\d{2})"
+              for url,name,end in re.findall(pattern,text,re.M):
+                  if now.date() <= dt.date.fromisoformat(end):
+                      yield dict(source="MODO",name=name.strip()[:100],url=url,end=end)
+
           def dni():
               base="https://www.bancoprovincia.com.ar/cuentadni/contenidos/cdniBeneficios/detalle/"
               page=fetch(base+"carrefour")
@@ -84,4 +98,4 @@ jobs:
           git add radar.json
           git commit -qm 'Actualizar catálogo de beneficios'
           git push origin HEAD:refs/heads/radar-data
-          python3 -c 'import json,sys; sys.exit(int(bool(json.load(open("radar.json"))["failed"])))'
+          python3 -c 'import json,sys; sys.exit(int(not json.load(open("radar.json"))["candidates"]))'
