@@ -11,7 +11,8 @@ import { AuthPanel } from "./AuthPanel.js?v=15";
 import { IndependentModePanel } from "./IndependentModePanel.js?v=15";
 import { icon } from "./icons.js?v=15";
 import { getDashboardMetrics, money } from "./calculations.js?v=15";
-import { todayISO } from "./dateUtils.js?v=15";
+import { installments, firstDue } from "./prediction.js?v=15";
+import { parseLocalDate, formatDate, todayISO } from "./dateUtils.js?v=15";
 import { exportCSV, exportJSON, loadState, normalizeState, resetState, saveState } from "./storage.js?v=15";
 import { normalizeIndependentMode } from "./independentMode.js?v=15";
 import {
@@ -58,7 +59,7 @@ export class App {
 
   viewFromHash() {
     const view = window.location.hash.replace("#", "");
-    return ["dashboard", "movements", "budget", "prediction", "history", "settings"].includes(view) ? view : "dashboard";
+    return ["cards", "dashboard", "movements", "budget", "prediction", "history", "settings"].includes(view) ? view : "dashboard";
   }
 
   applyHistoryState() {
@@ -72,6 +73,7 @@ export class App {
 
   navigate(view) {
     this.ui.view = view;
+    window.scrollTo(0,0);
     this.ui.modal = null;
     if (window.location.hash !== `#${view}`) {
       history.pushState({ view }, "", `#${view}`);
@@ -123,6 +125,7 @@ export class App {
             <span class="app-mark">${icon("wallet")}</span>
             <strong>FindeMes</strong>
           </div>
+          ${this.ui.showAuth && !this.ui.localOnly ? "" : '<button class="ghost-btn small" data-nav="cards">Tarjetas</button>'}
           <button class="icon-btn" data-action="open-calculator" aria-label="Calculadora">${icon("calculator")}</button>
         </header>
         <div class="content">
@@ -166,7 +169,120 @@ export class App {
     `;
   }
 
+  cardsPanel() {
+    const {settings, movements} = this.state;
+    const cards = settings.cards || [];
+    const rows = installments(settings, movements);
+    const pending = rows.filter(r => !r.paid);
+    const escape = s => String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll('"',"&quot;");
+    const fmt = cents => (cents/100).toLocaleString("es-AR",{style:"currency",currency:settings.currency});
+    const total = list => fmt(list.reduce((sum,r)=>sum+r.cents,0));
+    const months = [...new Set(pending.map(r=>r.date.slice(0,7)))];
+    return `
+      <div class="page-head"><h1>Tarjetas y cuotas</h1><button class="ghost-btn small" data-nav="dashboard">Inicio</button></div>
+      <div class="overview">
+        <section class="balance">
+          <span>Total pendiente</span><h1>${total(pending)}</h1>
+          <span>${pending.length ? (pending[0].date < todayISO() ? "Vencimiento atrasado" : "Próximo vencimiento") + " · " + formatDate(pending[0].date) + " · " + total(pending.filter(r=>r.date===pending[0].date)) : "Sin cuotas pendientes"}</span>
+        </section>
+        <section class="fd-box">
+          <h2>Mis tarjetas</h2>
+          ${cards.map((c,i)=>`<div class="fd-row"><b>${escape(c.name)}</b><span>Cierra el ${c.close} · Vence el ${c.due}</span>
+          ${!rows.some(r=>r.plan.card===c.id)?`<button data-action="remove-card" data-index="${i}">Quitar</button>`:""}</div>`).join("")}
+          <details ${cards.length?"":"open"}><summary>Agregar tarjeta</summary>
+          <form class="form-stack" data-form="card">
+            <label>Alias, sin números de tarjeta<input required name="alias" maxlength="28" placeholder="Visa del banco"></label>
+            <div class="two-col">
+              <label>Día de cierre<input type="number" required min="1" max="31" name="close"></label>
+              <label>Día de pago<input type="number" required min="1" max="31" name="due"></label>
+            </div>
+            <button type="submit">Guardar tarjeta</button>
+          </form></details>
+        </section>
+        ${cards.length?`<section class="fd-box"><h2>Registrar compra</h2>
+          <small>El saldo cambia al registrar cada pago. No cargues la compra también como gasto.</small>
+          <form class="form-stack" data-form="plan">
+            <label>Tarjeta<select name="card">${cards.map((c,i)=>`<option value="${i}">${escape(c.name)}</option>`).join("")}</select></label>
+            <label>Concepto<input required maxlength="46" name="label" placeholder="Heladera"></label>
+            <label>Importe total (incluí intereses si hay)<input type="number" name="total" min="0.01" step="0.01" required></label>
+            <label>Cuotas<input type="number" name="count" min="1" max="120" value="3" required></label>
+            <label>Fecha de compra<input type="date" name="purchase" required max="${todayISO()}" value="${todayISO()}"></label>
+            <label>Primer vencimiento<input type="date" name="first" required value="${firstDue(todayISO(),cards[0])}"></label>
+            <small>Estimación con cierre inclusive. Corregí el primer vencimiento según el resumen. Las demás cuotas siguen el día habitual de pago. Las vencidas sin pagar se reservan este mes.</small>
+            <output aria-live="polite"></output>
+            <button type="submit">Guardar compra</button>
+          </form></section>`:""}
+        ${cards.length?`<section class="fd-box"><h2>Compromisos por mes</h2>
+          ${months.map(key=>{
+            const group=pending.filter(r=>r.date.startsWith(key));
+            return `<details ${key===months[0]?"open":""}><summary>${parseLocalDate(key+"-01").toLocaleDateString("es-AR",{month:"long",year:"numeric"})} · <b>${total(group)}</b></summary>
+            ${group.map(r=>`<article style="border-top:1px solid var(--line);padding:14px 0">
+              <b>${escape(r.plan.label)} · ${fmt(r.cents)}</b><br>
+              <span>${escape(cards.find(c=>c.id===r.plan.card)?.name)} · ${r.number}/${r.plan.count} · ${formatDate(r.date)}</span>
+              <div class="fd-row"><button data-action="pay-card" data-index="${rows.indexOf(r)}">Registrar pago</button>
+              <button data-action="settle-card" data-index="${rows.indexOf(r)}">Ya lo cargué</button></div>
+            </article>`).join("")}</details>`;
+          }).join("") || "<p>Sin compromisos pendientes.</p>"}
+          <small>Si el gasto ya figura en Movimientos, elegí «Ya lo cargué» para no duplicarlo.</small></section>`:""}
+        ${rows.length?`<section class="fd-box outlook"><h2>Compras</h2>
+          ${settings.plans.map((plan,i)=>`<details><summary>${escape(plan.label)} · ${fmt(plan.cents)} · ${formatDate(plan.purchase)}</summary>
+          ${rows.filter(r=>r.plan===plan).map(r=>`<div class="fd-row"><span>${r.number}/${plan.count} · ${formatDate(r.date)} · ${fmt(r.cents)} · ${r.paid?"Pagada":"Pendiente"}</span>
+          ${plan.settled?.includes(r.number-1)?`<button data-action="undo-card" data-index="${rows.indexOf(r)}">Reabrir</button>`:""}</div>`).join("")}
+          <button data-action="remove-plan" data-index="${i}">Quitar plan</button></details>`).join("")}</section>`:""}
+      </div>`;
+  }
+
+  saveCardForm(form) {
+    const data=Object.fromEntries(new FormData(form));
+    const cards=this.state.settings.cards||[];
+    if(form.dataset.form==="card"){
+      const name=data.alias.trim();
+      if(!name || /\d{6}/.test(name.replace(/\D/g,"")) || cards.some(c=>c.name.toLowerCase()===name.toLowerCase())){
+        return this.toast("Usá un alias único, sin números de tarjeta.");
+      }
+      return this.updateSettings({cards:[...cards,{id:crypto.randomUUID(),name,close:+data.close,due:+data.due}]},"Tarjeta agregada");
+    }
+    const c=cards[data.card], cents=Math.round(+data.total*100), count=+data.count;
+    if(!data.label.trim() || !Number.isSafeInteger(cents) || cents<count || data.first<data.purchase){
+      return this.toast("Revisá el concepto, el monto y las fechas.");
+    }
+    const plan={id:crypto.randomUUID(),card:c.id,label:data.label.trim(),purchase:data.purchase,
+      first:data.first,day:c.due,count,cents,settled:[]};
+    const plans=this.state.settings.plans||[];
+    if(plans.some(p=>["card","label","purchase","count","cents"].every(k=>p[k]===plan[k])) &&
+       !confirm("Ya hay una compra igual. ¿Agregar otra?")) return;
+    this.updateSettings({plans:[...plans,plan]},"Compra registrada");
+  }
+
+  cardAction(action, index) {
+    const {settings,movements}=this.state;
+    if(action==="remove-card"){
+      if(confirm("¿Quitar esta tarjeta?")) this.updateSettings({cards:settings.cards.filter((_,i)=>i!==index)},"Tarjeta eliminada");
+      return;
+    }
+    if(action==="remove-plan"){
+      if(confirm("¿Quitar el plan y sus compromisos? Los gastos ya registrados se conservan.")) this.updateSettings({plans:settings.plans.filter((_,i)=>i!==index)},"Plan eliminado");
+      return;
+    }
+    const row=installments(settings,movements)[index];
+    if(!row) return;
+    const {plan,number,cents,id,paid}=row;
+    if(action==="undo-card") plan.settled=plan.settled.filter(i=>i!==number-1);
+    else if(paid) return;
+    else if(action==="settle-card"){
+      if(!confirm("¿Marcar como pagada sin agregar un gasto?")) return;
+      plan.settled.push(number-1);
+    } else if(action==="pay-card"){
+      if(!confirm("¿Registrar hoy un gasto de "+(cents/100).toLocaleString("es-AR",{style:"currency",currency:settings.currency})+"? Si ya cargaste el resumen, cancelá y elegí «Ya lo cargué».")) return;
+      const time=new Date().toISOString();
+      movements.unshift({id,type:"expense",category:"Tarjeta",description:"Cuota "+number+"/"+plan.count+" · "+plan.label.replace(/[<>&"']/g,""),amount:cents/100,
+        date:todayISO(),paymentMethod:"Pago de tarjeta",recurring:{enabled:false},createdAt:time,updatedAt:time});
+    } else return;
+    this.updateSettings({plans:settings.plans},"Cuotas actualizadas");
+  }
+
   renderView(viewState) {
+    if (this.ui.view === "cards") return this.cardsPanel();
     if (this.ui.view === "movements") return MovementsList({ state: viewState });
     if (this.ui.view === "budget") return BudgetPanel({ state: viewState });
     if (this.ui.view === "prediction") return PredictionPanel({ state: viewState });
@@ -267,6 +383,7 @@ export class App {
     const action = button.dataset.action;
     if (!action) return;
 
+    if (["pay-card","settle-card","remove-card","remove-plan","undo-card"].includes(action)) return this.cardAction(action,Number(button.dataset.index));
     const actions = {
       "open-expense": () => this.openModal("expense"),
       "open-income": () => this.openModal("income"),
@@ -301,6 +418,7 @@ export class App {
     event.preventDefault();
     const form = event.target;
     const type = form.dataset.form;
+    if (type === "card" || type === "plan") return this.saveCardForm(form);
     if (type === "expense") this.saveMovement(form, "expense");
     if (type === "income") this.saveMovement(form, "income");
     if (type === "auth") this.submitAuth(form);
@@ -313,6 +431,10 @@ export class App {
 
   handleChange(event) {
     const target = event.target;
+    if (target.form?.dataset.form==="plan" && ["purchase","card"].includes(target.name)) {
+      const fields=target.form.elements;
+      if(fields.purchase.value) fields.first.value=firstDue(fields.purchase.value,this.state.settings.cards[fields.card.value]);
+    }
     if (target.dataset.filter) {
       this.ui.filters[target.dataset.filter] = target.value;
       this.render();
@@ -324,6 +446,12 @@ export class App {
 
   handleInput(event) {
     const target = event.target;
+    if (target.form?.dataset.form==="plan") {
+      const f=target.form.elements;
+      const cents=Math.round(Number(f.total.value)*100), count=Number(f.count.value);
+      target.form.querySelector("output").textContent = cents>=count && count>0 && count<=120 && Number.isInteger(count)
+        ? "Primera cuota · " + (Math.ceil(cents/count)/100).toLocaleString("es-AR",{style:"currency",currency:this.state.settings.currency}) : "";
+    }
     if (target.dataset.calc !== undefined) {
       this.ui.calculator[target.name] = target.value;
       this.render();
