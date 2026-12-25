@@ -1,0 +1,87 @@
+name: Radar diario
+on:
+  schedule:
+    - cron: '17 9 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/radar.yml']
+permissions:
+  contents: write
+concurrency: radar-diario
+jobs:
+  catalogo:
+    if: github.ref == 'refs/heads/main' && github.repository == 'findemes-app/findemes-app.github.io'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Leer fuentes públicas sin credenciales
+        run: |
+          python3 - <<'PY'
+          import datetime as dt, json, re, subprocess
+          from pathlib import Path
+          from zoneinfo import ZoneInfo
+          
+          zone = ZoneInfo("America/Argentina/Buenos_Aires")
+          now = dt.datetime.now(zone)
+          rows, failed = [], []
+          def fetch(url):
+              return subprocess.check_output(["curl","-fsSL","--proto","=https","--retry","2","--max-time","30","--max-filesize","3000000",url]).decode("utf-8")
+          
+          def modo():
+              graph = json.loads(fetch("https://www.modo.com.ar/promos/ai-feed.jsonld"))["@graph"]
+              for group in graph:
+                  if group.get("@type") != "ItemList": continue
+                  for entry in group["itemListElement"]:
+                      obj = entry.get("item", {})
+                      try:
+                          start,end = [dt.datetime.fromisoformat(obj[k].replace("Z","+00:00")).astimezone(zone) for k in ("validFrom","validThrough")]
+                          if not start <= now <= end: continue
+                          url = obj["url"]
+                          if not re.fullmatch(r"https://www\.modo\.com\.ar/promos/[a-zA-Z0-9_-]+",url): continue
+                          name = obj["availableAtOrFrom"]["name"].strip()
+                          if name and len(name)<100:
+                              yield dict(source="MODO",name=name,url=url,end=end.date().isoformat())
+                      except (KeyError,TypeError,ValueError,AttributeError): continue
+          
+          def dni():
+              base="https://www.bancoprovincia.com.ar/cuentadni/contenidos/cdniBeneficios/detalle/"
+              page=fetch(base+"carrefour")
+              stores={"carrefour":"Carrefour","dia":"Día","changomas":"ChangoMás","nini":"Nini","laanonima":"La Anónima","josimar":"Josimar","cooperativaobrera":"Cooperativa Obrera","supercoop":"Supercoop","farmaciasyperfumerias":"Farmacias y perfumerías","especialypf":"YPF"}
+              for slug in re.findall(r'class="callModalCDNI [^"]+" id="([a-z0-9_]+)-[0-9]+"',page):
+                  if slug in stores:
+                      yield dict(source="Cuenta DNI",name=stores[slug],url=base+slug)
+          
+          for source, collect in [("MODO",modo),("Cuenta DNI",dni)]:
+              try:
+                  items=list(collect())
+                  if not items: raise ValueError("empty")
+                  rows.extend(items)
+              except Exception:
+                  failed.append(source)
+                  print("::warning::Revisar fuente "+source)
+          rows=list({row["url"]:row for row in rows}.values())[:150]
+          summary=f"{len(rows)} enlaces para revisar. Fuentes sin datos: "+(", ".join(failed) or "ninguna")
+          print(summary)
+          Path("radar.json").write_text(json.dumps(dict(updated=now.isoformat(),failed=failed,candidates=rows),ensure_ascii=False,indent=2)+"\n")
+          Path("summary.txt").write_text(summary+"\n")
+          PY
+          cat summary.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: Publicar únicamente radar.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git init -q -b radar-data
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          gh auth setup-git
+          if git ls-remote --exit-code --heads origin radar-data >/dev/null; then
+            git fetch --depth=1 origin refs/heads/radar-data
+            git reset --mixed FETCH_HEAD
+          fi
+          git add radar.json
+          git commit -qm 'Actualizar catálogo de beneficios'
+          git push origin HEAD:refs/heads/radar-data
+          python3 -c 'import json,sys; sys.exit(int(bool(json.load(open("radar.json"))["failed"])))'
