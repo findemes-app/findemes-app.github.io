@@ -124,3 +124,28 @@ export function installments(settings, movements) {
     });
   }).sort((a,b) => a.date.localeCompare(b.date));
 }
+
+// Importes en centavos. No acumula sobrantes de un mes al siguiente.
+export function comparePurchase({movements, settings}, offer, reference = new Date()) {
+  const {cash, financed, count, first, day, free} = offer;
+  const current = toISODate(reference).slice(0,7);
+  const p = getPrediction(movements, settings, reference);
+  const balance = totalByType(movements,"income") - totalByType(movements,"expense");
+  const remaining = balance - (p.projected - p.accumulated);
+  const now = Math.round(100 * (p.budget ? Math.min(remaining,p.difference) : remaining));
+  const pending = installments(settings, movements).filter(r=>!r.paid);
+  const schedule = installments({plans:[{id:"preview",cents:financed,count,first,day}]}, []);
+  if (!schedule.length || first < toISODate(reference)) throw new Error("Revisá las cuotas y el primer vencimiento.");
+  const last = schedule.at(-1).date.slice(0,7);
+  const months = [];
+  for(let i=0;i<132;i++){
+    const key=toISODate(dayInMonth(reference,i,1)).slice(0,7);
+    const existing=pending.reduce((sum,r)=>sum+(r.date.slice(0,7)===key || (!i && r.date.slice(0,7)<key) ? r.cents : 0),0);
+    // La proyección de este mes ya reserva los pagos pendientes y vencidos.
+    const before=i ? free-existing : now;
+    const payment=schedule.find(r=>r.date.startsWith(key));
+    months.push({key,before,existing,payment,cash:before-(i?0:cash),credit:before-(payment?.cents||0)});
+    if(key===last) return {months,extra:financed-cash};
+  }
+  throw new Error("El primer vencimiento debe estar dentro de los próximos 12 meses.");
+}
