@@ -62,7 +62,7 @@ export class App {
 
   viewFromHash() {
     const view = window.location.hash.replace("#", "");
-    return ["radar", "simulate", "cards", "dashboard", "movements", "budget", "prediction", "history", "settings"].includes(view) ? view : "dashboard";
+    return ["week", "radar", "simulate", "cards", "dashboard", "movements", "budget", "prediction", "history", "settings"].includes(view) ? view : "dashboard";
   }
 
   applyHistoryState() {
@@ -75,6 +75,7 @@ export class App {
   }
 
   navigate(view) {
+    this.ui.weekAmount=undefined;
     this.ui.view = view;
     window.scrollTo(0,0);
     this.ui.modal = null;
@@ -580,24 +581,10 @@ export class App {
 
   radarResults(value="",method="",now=new Date()) {
     const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Argentina/Buenos_Aires"}).format(now);
-    const base="https://www.bancoprovincia.com.ar/";
-    const detail=base+"cuentadni/contenidos/cdniBeneficios/detalle/";
-    // Fechas habilitadas individualmente. No extrapolar al mes siguiente.
-    const offers=[
-      {date:"2026-12-26",name:"Día, Carrefour, ChangoMás y La Anónima",rate:25,limit:20000,min:0,
-       methods:["credit","nfc"],how:"Banco Provincia · Visa o Mastercard crédito en un pago. Solo alimentos minoristas en locales adheridos de CABA y provincia de Buenos Aires. Tarjeta física o Cuenta DNI. NFC solo con Visa en Android.",
-       url:base+"mvc/web/beneficios_supermercados"},
-      {date:"2026-12-28",name:"Día",rate:20,min:0,methods:["nfc"],
-       how:"Presencial con Visa crédito de Banco Provincia en Cuenta DNI por NFC en Android. Sin tope.",url:detail+"dia"},
-      {date:"2026-12-30",name:"Carrefour",rate:10,min:20000,methods:["dni"],
-       how:"En caja con dinero en cuenta, QR de Cuenta DNI o Clave DNI. Excluye compras online y otras billeteras. Sin tope.",url:detail+"carrefour"}
-    ];
     const amount=Math.round(Number(value)*100);
     if(value!=="" && (!Number.isSafeInteger(amount)||amount<=0||amount>99999999900)) return "<p>Revisá el importe.</p>";
     const fmt=n=>(n/100).toLocaleString("es-AR",{style:"currency",currency:"ARS",minimumFractionDigits:n%100?2:0});
-    const matches=offers.filter(o=>o.date>=today && (!method||o.methods.includes(method)))
-      .map(o=>({...o,saving:amount<o.min*100?0:Math.min(Math.round(amount*o.rate/100),(o.limit??Infinity)*100)}))
-      .sort((a,b)=>b.saving-a.saving||a.date.localeCompare(b.date));
+    const matches=this.rankedOffers(amount,method,today);
     if(!matches.length) return "<p>No hay promociones verificadas para esta selección. Consultá las fuentes oficiales abajo.</p>";
     return matches.map((o,i)=>{
       const when=o.date===today?"Hoy":parseLocalDate(o.date).toLocaleDateString("es-AR",{weekday:"long",day:"numeric",month:"short"});
@@ -617,7 +604,106 @@ export class App {
     }).join("");
   }
 
+  rankedOffers(amount,method,today) {
+    const base="https://www.bancoprovincia.com.ar/";
+    const detail=base+"cuentadni/contenidos/cdniBeneficios/detalle/";
+    // Fechas habilitadas individualmente. No extrapolar al mes siguiente.
+    const offers=[
+      {date:"2026-12-26",name:"Día, Carrefour, ChangoMás y La Anónima",rate:25,limit:20000,min:0,
+       methods:["credit","nfc"],how:"Banco Provincia · Visa o Mastercard crédito en un pago. Solo alimentos minoristas en locales adheridos de CABA y provincia de Buenos Aires. Tarjeta física o Cuenta DNI. NFC solo con Visa en Android.",
+       url:base+"mvc/web/beneficios_supermercados"},
+      {date:"2026-12-28",name:"Día",rate:20,min:0,methods:["nfc"],
+       how:"Presencial con Visa crédito de Banco Provincia en Cuenta DNI por NFC en Android. Sin tope.",url:detail+"dia"},
+      {date:"2026-12-30",name:"Carrefour",rate:10,min:20000,methods:["dni"],
+       how:"En caja con dinero en cuenta, QR de Cuenta DNI o Clave DNI. Excluye compras online y otras billeteras. Sin tope.",url:detail+"carrefour"}
+    ];
+    return offers.filter(o=>o.date>=today && (!method||o.methods.includes(method)))
+      .map(o=>({...o,saving:amount<o.min*100?0:Math.min(Math.round(amount*o.rate/100),(o.limit??Infinity)*100)}))
+      .sort((a,b)=>b.saving-a.saving||a.date.localeCompare(b.date));
+  }
+
+  weeklyPlan(now=new Date()){
+    const {movements,settings}=this.state;
+    const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Argentina/Buenos_Aires"}).format(now);
+    const offset=n=>new Date(Date.parse(today)+86400000*n).toISOString().slice(0,10);
+    const end=offset(6);
+    const shops=movements.filter(m=>m.type==="expense" && m.category==="Supermercado" && m.amount>0 && m.date<=today);
+    const sample=shops.filter(m=>m.date>=offset(-89)).map(m=>Math.round(m.amount*100)).sort((a,b)=>a-b);
+    const mid=Math.floor(sample.length/2);
+    const typical=settings.currency==="ARS" && sample.length>=3 ?
+      Math.round((sample[mid]+sample[Math.floor((sample.length-1)/2)])/2) : 0;
+    const due=installments(settings,movements).filter(r=>!r.paid && r.date<=end);
+    const receipts=shops.filter(m=>m.date>=offset(-6)).sort((a,b)=>b.date.localeCompare(a.date));
+    const saved=m=>{
+      const n=settings.pilotSavings?.[m.id];
+      return Number.isSafeInteger(n) && n>0 && n<=Math.round(m.amount*100)?n:0;
+    };
+    return {today,end,due,typical,receipts,saved,confirmed:receipts.reduce((v,m)=>v+saved(m),0)};
+  }
+
+  weeklyTip(plan,amount,method){
+    const fmt=n=>(n/100).toLocaleString("es-AR",{style:"currency",currency:"ARS",minimumFractionDigits:n%100?2:0});
+    const options=this.rankedOffers(amount,method,plan.today).filter(o=>o.date<=plan.end);
+    if(!options.length) return "<p>Sin promociones verificadas para los próximos siete días con este medio.</p>";
+    if(!amount) return "<p>Ingresá el importe que pensás gastar para comparar los días disponibles.</p>";
+    const best=options[0];
+    if(!best.saving) return "<p>La compra no alcanza el mínimo de las promociones disponibles.</p>";
+    const when=best.date===plan.today?"Hoy":parseLocalDate(best.date).toLocaleDateString("es-AR",{weekday:"long",day:"numeric",month:"short"});
+    return `<div style="padding:18px;border-radius:18px;background:#075543;color:white">
+      <div>Podrías ahorrar</div><strong style="display:block;font-size:1.9rem;margin:5px 0">${fmt(best.saving)}</strong>
+      <div style="margin-bottom:6px">En una compra de ${fmt(amount)}</div>
+      <b style="text-transform:capitalize">${when}</b> · ${best.name}
+      <div style="margin-top:8px">${best.rate}% · Costo estimado ${fmt(amount-best.saving)}</div>
+      </div><p>${best.how}</p>
+      <a href="${best.url}" target="_blank" rel="noopener noreferrer" style="color:var(--primary)">Ver condiciones del banco ↗</a>`;
+  }
+
+  weeklyPanel(){
+    const plan=this.weeklyPlan();
+    const {settings}=this.state;
+    const fmt=n=>(n/100).toLocaleString("es-AR",{style:"currency",currency:settings.currency,minimumFractionDigits:n%100?2:0});
+    const sum=rows=>rows.reduce((v,r)=>v+r.cents,0);
+    const late=plan.due.filter(r=>r.date<plan.today);
+    const upcoming=plan.due.filter(r=>r.date>=plan.today);
+    const estimate=this.ui.weekAmount ?? plan.typical;
+    const methods={"":"Comparar todos","credit":"Crédito Banco Provincia","dni":"Cuenta DNI · dinero en cuenta","nfc":"Cuenta DNI · Visa crédito NFC"};
+    const method=Object.hasOwn(methods,settings.pilotMethod)?settings.pilotMethod:"";
+    const escape=v=>String(v).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll('"',"&quot;");
+    return `<div class="page-head"><h1>Tu semana</h1><button class="ghost-btn small" data-nav="dashboard">Inicio</button></div>
+    <div class="overview" style="grid-template-columns:minmax(0,1fr);width:min(100%,620px);margin:auto">
+      <section class="fd-box">
+        <div class="fd-row"><h2>Cuotas de los próximos 7 días</h2><button data-nav="cards">Ver tarjetas →</button></div>
+        ${late.length?`<b class="over">Vencidas sin registrar · ${fmt(sum(late))}</b>`:""}
+        ${upcoming.length?`<strong>Reservá ${fmt(sum(upcoming))}</strong>`:"<p>No tenés cuotas cargadas que venzan esta semana.</p>"}
+        ${plan.due.map(r=>`<div class="fd-row"><span>${formatDate(r.date)} · ${escape(r.plan.label)} · ${r.number}/${r.plan.count}</span><b>${fmt(r.cents)}</b></div>`).join("")}
+      </section>
+      <section class="fd-box">
+        <h2>¿Cuándo te conviene ir al súper?</h2>
+        <div id="week-tip" aria-live="polite" style="display:grid;gap:10px">${this.weeklyTip(plan,estimate,method)}</div>
+        <details ${estimate?"":"open"}><summary style="cursor:pointer;color:var(--primary);font-weight:650;padding:8px 0">${estimate?"Cambiar importe o medio de pago":"Configurar compra"}</summary>
+        <label>Compra prevista en pesos
+          <input id="week-amount" type="number" min="0.01" max="999999999" step="0.01" inputmode="decimal" placeholder="Ingresá un importe" value="${estimate?estimate/100:""}"></label>
+        <small>${plan.typical?"El importe sugerido se basa en tus compras de los últimos 90 días.":"Con tres compras de supermercado en pesos en los últimos 90 días se completa automáticamente."}</small>
+        <label>Medio de pago
+          <select id="week-method">${Object.entries(methods).map(([key,name])=>`<option value="${key}" ${key===method?"selected":""}>${name}</option>`).join("")}</select></label>
+        </details>
+        <small>Una compra de productos elegibles. No se suman ofertas alternativas ni se descuentan del saldo.</small>
+        <button data-nav="radar">Ver otras opciones →</button>
+      </section>
+      <section class="fd-box">
+        <h2>Ahorro confirmado · últimos 7 días</h2><strong style="font-size:1.7rem">${fmt(plan.confirmed)}</strong>
+        <small>Anotá solo lo que ya te descontaron o reintegraron por compras de supermercado. Si hubo una devolución, corregí el importe. No cambia tu saldo.</small>
+        ${plan.receipts.length?plan.receipts.map((m,i)=>`<details><summary style="cursor:pointer;padding:10px 0">${formatDate(m.date)} · ${escape(m.description||"Supermercado")} · ${fmt(Math.round(m.amount*100))} · ${plan.saved(m)?fmt(plan.saved(m))+" ahorrados":"Confirmar"}</summary>
+          <form class="form-stack" data-form="week-save" data-id="${escape(m.id)}">
+            <label>Ahorro recibido (0 para quitar)<input type="number" required name="saving" inputmode="decimal" min="0" max="${Math.round(m.amount*100)/100}" step="0.01" value="${plan.saved(m)/100||""}"></label>
+            <button type="submit">Guardar ahorro</button>
+          </form></details>`).join(""):"<p>No hay compras de supermercado registradas en los últimos siete días.</p>"}
+      </section>
+    </div>`;
+  }
+
   renderView(viewState) {
+    if(this.ui.view==="week") return this.weeklyPanel();
     if(this.ui.view==="radar") return this.radarPanel();
     if (this.ui.view === "simulate") return this.purchasePanel();
     if (this.ui.view === "cards") return this.cardsPanel();
@@ -626,7 +712,10 @@ export class App {
     if (this.ui.view === "prediction") return PredictionPanel({ state: viewState });
     if (this.ui.view === "history") return MonthlyHistoryPanel({ state: viewState });
     if (this.ui.view === "settings") return SettingsPanel({ state: viewState });
-    return `<div class="two-col"><button class="ghost-btn" data-nav="radar">${icon("target")} Radar de ahorro</button><button class="primary-btn" data-nav="simulate">${icon("calculator")} ¿Me lo puedo comprar?</button></div>` + Dashboard({ state: viewState });
+    const weekly=this.weeklyPlan();
+    const next=weekly.due[0];
+    const hint=next?(next.date<weekly.today?"Cuota vencida":formatDate(next.date))+" · "+money(next.cents/100,this.state.settings.currency):"Ver plan de ahorro";
+    return `<button class="ghost-btn" style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap" data-nav="week"><b>Tu semana</b><span>${hint} →</span></button><div class="two-col"><button class="ghost-btn" data-nav="radar">${icon("target")} Radar de ahorro</button><button class="primary-btn" data-nav="simulate">${icon("calculator")} ¿Me lo puedo comprar?</button></div>` + Dashboard({ state: viewState });
   }
 
   renderBottomNav() {
@@ -756,6 +845,14 @@ export class App {
     event.preventDefault();
     const form = event.target;
     const type = form.dataset.form;
+    if(type==="week-save"){
+      const m=this.weeklyPlan().receipts.find(x=>x.id===form.dataset.id);
+      const n=Math.round(Number(form.elements.saving.value)*100);
+      if(!m || !Number.isSafeInteger(n) || n<0 || n>Math.round(m.amount*100)) return;
+      const pilotSavings={...this.state.settings.pilotSavings,[m.id]:n};
+      if(!n) delete pilotSavings[m.id];
+      return this.updateSettings({pilotSavings},"Ahorro actualizado");
+    }
     if (type === "simulate") return this.compareForm(form);
     if (type === "card" || type === "plan") return this.saveCardForm(form);
     if (type === "expense") this.saveMovement(form, "expense");
@@ -769,6 +866,15 @@ export class App {
   }
 
   handleChange(event) {
+    if(event.target.id==="week-method"){
+      this.state.settings.pilotMethod=event.target.value;
+      const input=this.root.querySelector("#week-amount");
+      const amount=input.value;
+      this.persist("Medio de pago guardado");
+      const fresh=this.root.querySelector("#week-amount");
+      if(fresh!==input){fresh.value=amount;this.handleInput({target:fresh});}
+      return;
+    }
     const target = event.target;
     if (target.form?.dataset.form==="simulate" && target.name==="source") {
       const card=this.state.settings.cards?.[target.value];
@@ -788,6 +894,14 @@ export class App {
   }
 
   handleInput(event) {
+    if(["week-amount","week-method"].includes(event.target.id)){
+      const input=this.root.querySelector("#week-amount");
+      const method=this.root.querySelector("#week-method").value;
+      this.ui.weekAmount=input.validity.valid?Math.round(Number(input.value)*100):0;
+      this.root.querySelector("#week-tip").innerHTML=input.validity.valid ?
+        this.weeklyTip(this.weeklyPlan(),Math.round(Number(input.value)*100),method):"<p>Revisá el importe.</p>";
+      return;
+    }
     if (["radar-amount","radar-method"].includes(event.target.id)) {
       const input=this.root.querySelector("#radar-amount");
       this.root.querySelector("#radar-results").innerHTML=input.validity.valid
@@ -825,6 +939,7 @@ export class App {
   }
 
   showAuth() {
+    this.ui.weekAmount=undefined;
     this.ui.localOnly = false;
     this.ui.showAuth = true;
     this.render();
@@ -864,6 +979,7 @@ export class App {
   }
 
   signOut() {
+    this.ui.weekAmount=undefined;
     cloudSignOut();
     this.ui.cloudSession = null;
     this.ui.cloudSync = "idle";
