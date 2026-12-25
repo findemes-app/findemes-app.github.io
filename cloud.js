@@ -79,31 +79,41 @@ export const fetchRemoteState = async (session) => {
   );
   if (!response.ok) throw new Error(await safeError(response, "No se pudo leer la nube"));
   const rows = await response.json();
+  session.revision = rows[0]?.updated_at ?? null;
   return rows[0]?.data || null;
 };
 
 export const saveRemoteState = async (session, state) => {
   ensureConfigured();
-  const payload = {
-    user_id: session.user.id,
-    data: state,
-    updated_at: new Date().toISOString()
+  if (session.revision === undefined) throw new Error("Primero cargá los datos de tu cuenta.");
+  const data = structuredClone(state);
+  const write = async () => {
+    const previous = session.revision;
+    const updated_at = new Date(Math.max(Date.now(), previous ? Date.parse(previous) + 1 : 0)).toISOString();
+    const query = new URLSearchParams({ select: "updated_at" });
+    const payload = { data, updated_at };
+    if (previous) {
+      query.set("user_id", "eq." + session.user.id);
+      query.set("updated_at", "eq." + previous);
+    } else {
+      payload.user_id = session.user.id;
+    }
+    const response = await fetch(CLOUD_CONFIG.supabaseUrl + "/rest/v1/user_states?" + query, {
+      method: previous ? "PATCH" : "POST",
+      headers: { ...authHeaders(session.access_token), Prefer: "return=representation" },
+      body: JSON.stringify(payload)
+    });
+    const conflict = "Hay cambios en la nube. Exportá tu copia local antes de volver a entrar.";
+    if (response.status === 409) throw new Error(conflict);
+    if (!response.ok) throw new Error(await safeError(response, "No se pudo sincronizar"));
+    const rows = await response.json();
+    if (rows.length !== 1 || !rows[0].updated_at) throw new Error(conflict);
+    session.revision = rows[0].updated_at;
   };
-  const response = await fetch(`${CLOUD_CONFIG.supabaseUrl}/rest/v1/user_states?on_conflict=user_id&select=data,updated_at`, {
-    method: "POST",
-    headers: {
-      ...authHeaders(session.access_token),
-      Prefer: "resolution=merge-duplicates,return=representation"
-    },
-    body: JSON.stringify(payload)
-  });
-  if (!response.ok) throw new Error(await safeError(response, "No se pudo sincronizar"));
-
-  const rows = await response.json();
-  const saved = rows[0]?.data;
-  const localCount = Array.isArray(state?.movements) ? state.movements.length : 0;
-  const remoteCount = Array.isArray(saved?.movements) ? saved.movements.length : 0;
-  if (remoteCount !== localCount) throw new Error("La nube no confirmo el guardado. Volve a tocar Sincronizar.");
+  // Serializar guardados rápidos del mismo dispositivo.
+  const task = (session.pendingWrite || Promise.resolve()).then(write);
+  session.pendingWrite = task.catch(() => {});
+  return task;
 };
 
 const parseAuthResponse = async (response, email) => {
