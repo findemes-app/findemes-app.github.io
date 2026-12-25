@@ -50,6 +50,7 @@ export class App {
     this.bindInstallPrompt();
     window.addEventListener("popstate", () => this.applyHistoryState());
     loadCloudSession();
+    document.title="FindeMes 2.0";
     this.render();
     this.root.addEventListener("click", (event) => this.handleClick(event));
     this.root.addEventListener("toggle",event=>{
@@ -62,7 +63,7 @@ export class App {
 
   viewFromHash() {
     const view = window.location.hash.replace("#", "");
-    return ["week", "radar", "simulate", "cards", "dashboard", "movements", "budget", "prediction", "history", "settings"].includes(view) ? view : "dashboard";
+    return ["salary","week", "radar", "simulate", "cards", "dashboard", "movements", "budget", "prediction", "history", "settings"].includes(view) ? view : "dashboard";
   }
 
   applyHistoryState() {
@@ -92,7 +93,7 @@ export class App {
       const remote = await fetchRemoteState(this.ui.cloudSession);
       if (remote) {
         this.state = normalizeState(remote);
-        saveState(this.state);
+
       } else {
         await saveRemoteState(this.ui.cloudSession, this.state);
       }
@@ -127,7 +128,7 @@ export class App {
         <header class="topbar">
           <div>
             <span class="app-mark">${icon("wallet")}</span>
-            <strong>FindeMes</strong>
+            <strong>FindeMes 2.0</strong>
           </div>
           ${this.ui.showAuth && !this.ui.localOnly ? "" : '<button class="ghost-btn small" data-nav="cards">Tarjetas</button>'}
           <button class="icon-btn" data-action="open-calculator" aria-label="Calculadora">${icon("calculator")}</button>
@@ -206,7 +207,7 @@ export class App {
           </form></details>
         </section>
         ${cards.length?`<section class="fd-box"><h2>Registrar compra</h2>
-          <small>El saldo cambia al registrar cada pago. No cargues la compra también como gasto.</small>
+          
           <form class="form-stack" data-form="plan">
             <label>Tarjeta<select name="card">${cards.map((c,i)=>`<option value="${i}">${escape(c.name)}</option>`).join("")}</select></label>
             <label>Concepto<input required maxlength="46" name="label" placeholder="Heladera"></label>
@@ -214,7 +215,7 @@ export class App {
             <label>Cuotas<input type="number" name="count" min="1" max="120" value="3" required></label>
             <label>Fecha de compra<input type="date" name="purchase" required max="${todayISO()}" value="${todayISO()}"></label>
             <label>Primer vencimiento<input type="date" name="first" required value="${firstDue(todayISO(),cards[0])}"></label>
-            <small>Estimación con cierre inclusive. Corregí el primer vencimiento según el resumen. Las demás cuotas siguen el día habitual de pago. Las vencidas sin pagar se reservan este mes.</small>
+            
             <output aria-live="polite"></output>
             <button type="submit">Guardar compra</button>
           </form></section>`:""}
@@ -229,7 +230,7 @@ export class App {
               <button data-action="settle-card" data-index="${rows.indexOf(r)}">Ya lo cargué</button></div>
             </article>`).join("")}</details>`;
           }).join("") || "<p>Sin compromisos pendientes.</p>"}
-          <small>Si el gasto ya figura en Movimientos, elegí «Ya lo cargué» para no duplicarlo.</small></section>`:""}
+          </section>`:""}
         ${rows.length?`<section class="fd-box outlook"><h2>Compras</h2>
           ${settings.plans.map((plan,i)=>`<details><summary>${escape(plan.label)} · ${fmt(plan.cents)} · ${formatDate(plan.purchase)}</summary>
           ${rows.filter(r=>r.plan===plan).map(r=>`<div class="fd-row"><span>${r.number}/${plan.count} · ${formatDate(r.date)} · ${fmt(r.cents)} · ${r.paid?"Pagada":"Pendiente"}</span>
@@ -299,7 +300,7 @@ export class App {
         <section class="fd-box">
           <form class="form-stack" data-form="simulate">
             ${number("¿Cuánto cuesta al contado?","cash","0.01")}
-            <div id="quick-answer" aria-live="polite"><small>Probá un importe. No se registra ningún gasto.</small></div>
+            <div id="quick-answer" aria-live="polite"></div>
             <details id="financing">
             <summary style="padding:14px;cursor:pointer;font-weight:700;color:var(--primary);background:var(--surface-soft);border-radius:14px">Comparar con cuotas</summary>
             <fieldset disabled style="display:grid;gap:14px;padding:16px 0 0;border:0;min-width:0;margin:0">
@@ -310,9 +311,9 @@ export class App {
               <option value="manual">Ingresar fecha manualmente</option>
             </select></label>
             <label>Primer vencimiento estimado<input type="date" name="first" required min="${today}" value="${initial}"></label>
-            <small>Verificá la fecha con tu banco. En modo manual se repite ese día cada mes.</small>
+            
             ${number("¿Cuánto te sobra por mes antes de pagar cuotas?","free","0")}
-            <small>Desde el mes que viene, descontá tus gastos y el ahorro que querés guardar. Las cuotas cargadas las descontamos nosotros.</small>
+            
             <button type="submit" style="background:#076751;color:white;border-radius:14px;min-height:48px">Comparar opciones</button>
             </fieldset>
             <div id="comparison" style="display:grid;gap:12px;scroll-margin-top:85px" tabindex="-1" aria-live="polite"></div>
@@ -346,9 +347,7 @@ export class App {
       <b>${title}</b><div style="font-size:clamp(1.6rem,6vw,2.3rem);font-weight:750;margin:6px 0">${fmt(Math.abs(delta))}</div>
       ${limited?(delta<0?"para no pasarte del presupuesto":"de tu presupuesto mensual"):"al cierre del mes, según tus registros"}
       </div>
-      <details style="margin-top:14px"><summary style="cursor:pointer">¿Cómo se calculó?</summary>
-      <p>Saldo registrado: ${fmt(Math.round(balance*100))}. Gastos pendientes y estimados: ${fmt(Math.round((p.projected-p.accumulated)*100))}.</p>
-      <p>${limited?"El presupuesto limita lo que podés gastar. ":""}Margen antes de comprar: ${fmt(available)}. La estimación depende de que tus movimientos estén al día.</p></details>`;
+      `;
   }
 
   compareForm(form) {
@@ -382,14 +381,14 @@ export class App {
       <p>${extra===0?"El precio total es el mismo.": "En cuotas pagarías "+moneyOf(Math.abs(extra))+(extra>0?" más.":" menos.")}</p>
       <details><summary style="cursor:pointer">Ver detalle mes a mes</summary><p>Menor margen en cada opción</p>
       ${verdictLine("Contado",a,"cash")}${verdictLine("Cuotas",b,"credit")}
-      <small>Este mes se usa el saldo registrado menos los gastos pendientes y estimados${this.state.settings.monthlyBudget?" y se respeta el presupuesto":""}. Después se descuenta del margen informado lo que ya debés en cuotas. No se arrastran saldos entre meses.</small>
+      
       <h2>Margen por mes</h2>
       ${months.map(r=>`<article style="border-top:1px solid var(--line);padding-top:12px">
         <strong>${label(r)}</strong><br><small>Cuotas previas: ${moneyOf(r.existing)}</small><br>
         <small>${r.payment?formatDate(r.payment.date)+" · cuota "+r.payment.number+" de "+f.terms+" · "+moneyOf(r.payment.cents):"Sin cuota nueva"}</small>
         <div class="fd-pair">${["cash","credit"].map(k=>`<div><span>${k==="cash"?"Contado":"Cuotas"}</span><strong class="${r[k]<0?"over":""}">${moneyOf(r[k])}</strong></div>`).join("")}</div>
       </article>`).join("")}
-      <small>El cálculo termina en el último vencimiento. No comprueba el límite de la tarjeta ni el saldo del banco.</small></details>`;
+      </details>`;
     result.focus({preventScroll:true});
     result.scrollIntoView({block:"start"});
   }
@@ -524,7 +523,7 @@ export class App {
         list.append(group);
       }
       const note=document.createElement("small");
-      note.textContent="Consulta automática del "+new Date(updated).toLocaleDateString("es-AR",{timeZone:"America/Argentina/Buenos_Aires"})+". Verificá vigencia, banco y tope. Estos enlaces no se usan para calcular el ahorro.";
+      note.textContent="Consulta automática del "+new Date(updated).toLocaleDateString("es-AR",{timeZone:"America/Argentina/Buenos_Aires"})+".";
       const search=document.createElement("input");
       search.type="search";
       search.placeholder="Buscar comercio";
@@ -568,7 +567,7 @@ export class App {
               <option value="nfc">Cuenta DNI · Visa crédito NFC</option>
             </select></label>
           <div id="radar-results" aria-live="polite" style="display:grid;gap:14px">${this.radarResults()}</div>
-          <small>Estimaciones sobre productos elegibles. Revisá las condiciones antes de pagar. Cálculos revisados el 25/12/2026.</small>
+          
           <h2>Más beneficios para consultar</h2>
           <div id="radar-live" aria-live="polite">Buscando enlaces recientes…</div>
           <div class="fd-row">
@@ -585,7 +584,7 @@ export class App {
     if(value!=="" && (!Number.isSafeInteger(amount)||amount<=0||amount>99999999900)) return "<p>Revisá el importe.</p>";
     const fmt=n=>(n/100).toLocaleString("es-AR",{style:"currency",currency:"ARS",minimumFractionDigits:n%100?2:0});
     const matches=this.rankedOffers(amount,method,today);
-    if(!matches.length) return "<p>No hay promociones verificadas para esta selección. Consultá las fuentes oficiales abajo.</p>";
+    if(!matches.length) return "<p>Sin ofertas verificadas.</p>";
     return matches.map((o,i)=>{
       const when=o.date===today?"Hoy":parseLocalDate(o.date).toLocaleDateString("es-AR",{weekday:"long",day:"numeric",month:"short"});
       const title=!amount?o.rate+"% de ahorro":!o.saving?"Mínimo "+fmt(o.min*100):"Podrías ahorrar "+fmt(o.saving);
@@ -644,7 +643,7 @@ export class App {
   weeklyTip(plan,amount,method){
     const fmt=n=>(n/100).toLocaleString("es-AR",{style:"currency",currency:"ARS",minimumFractionDigits:n%100?2:0});
     const options=this.rankedOffers(amount,method,plan.today).filter(o=>o.date<=plan.end);
-    if(!options.length) return "<p>Sin promociones verificadas para los próximos siete días con este medio.</p>";
+    if(!options.length) return "<p>Sin ofertas esta semana.</p>";
     if(!amount) return "<p>Ingresá el importe que pensás gastar para comparar los días disponibles.</p>";
     const best=options[0];
     if(!best.saving) return "<p>La compra no alcanza el mínimo de las promociones disponibles.</p>";
@@ -674,7 +673,7 @@ export class App {
       <section class="fd-box">
         <div class="fd-row"><h2>Cuotas de los próximos 7 días</h2><button data-nav="cards">Ver tarjetas →</button></div>
         ${late.length?`<b class="over">Vencidas sin registrar · ${fmt(sum(late))}</b>`:""}
-        ${upcoming.length?`<strong>Reservá ${fmt(sum(upcoming))}</strong>`:"<p>No tenés cuotas cargadas que venzan esta semana.</p>"}
+        ${upcoming.length?`<strong>Reservá ${fmt(sum(upcoming))}</strong>`:"<p>Sin vencimientos.</p>"}
         ${plan.due.map(r=>`<div class="fd-row"><span>${formatDate(r.date)} · ${escape(r.plan.label)} · ${r.number}/${r.plan.count}</span><b>${fmt(r.cents)}</b></div>`).join("")}
       </section>
       <section class="fd-box">
@@ -683,16 +682,16 @@ export class App {
         <details ${estimate?"":"open"}><summary style="cursor:pointer;color:var(--primary);font-weight:650;padding:8px 0">${estimate?"Cambiar importe o medio de pago":"Configurar compra"}</summary>
         <label>Compra prevista en pesos
           <input id="week-amount" type="number" min="0.01" max="999999999" step="0.01" inputmode="decimal" placeholder="Ingresá un importe" value="${estimate?estimate/100:""}"></label>
-        <small>${plan.typical?"El importe sugerido se basa en tus compras de los últimos 90 días.":"Con tres compras de supermercado en pesos en los últimos 90 días se completa automáticamente."}</small>
+        
         <label>Medio de pago
           <select id="week-method">${Object.entries(methods).map(([key,name])=>`<option value="${key}" ${key===method?"selected":""}>${name}</option>`).join("")}</select></label>
         </details>
-        <small>Una compra de productos elegibles. No se suman ofertas alternativas ni se descuentan del saldo.</small>
+        
         <button data-nav="radar">Ver otras opciones →</button>
       </section>
       <section class="fd-box">
         <h2>Ahorro confirmado · últimos 7 días</h2><strong style="font-size:1.7rem">${fmt(plan.confirmed)}</strong>
-        <small>Anotá solo lo que ya te descontaron o reintegraron por compras de supermercado. Si hubo una devolución, corregí el importe. No cambia tu saldo.</small>
+        
         ${plan.receipts.length?plan.receipts.map((m,i)=>`<details><summary style="cursor:pointer;padding:10px 0">${formatDate(m.date)} · ${escape(m.description||"Supermercado")} · ${fmt(Math.round(m.amount*100))} · ${plan.saved(m)?fmt(plan.saved(m))+" ahorrados":"Confirmar"}</summary>
           <form class="form-stack" data-form="week-save" data-id="${escape(m.id)}">
             <label>Ahorro recibido (0 para quitar)<input type="number" required name="saving" inputmode="decimal" min="0" max="${Math.round(m.amount*100)/100}" step="0.01" value="${plan.saved(m)/100||""}"></label>
@@ -702,7 +701,45 @@ export class App {
     </div>`;
   }
 
+  salaryPanel(){
+    const {settings,movements}=this.state;
+    const cur=settings.currency;
+    const fmt=n=>money(n/100,cur);
+    const now=parseLocalDate(todayISO());
+    const saved=settings.salaryPlan?.currency===cur?settings.salaryPlan:{};
+    const income=saved.income||0, fixed=saved.fixed||0;
+    const pending=installments(settings,movements).filter(r=>!r.paid);
+    const months=Array.from({length:7},(_,i)=>{
+      const d=new Date(now.getFullYear(),now.getMonth()+i,1);
+      const key=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0");
+      const dues=pending.filter(r=>r.date.startsWith(key));
+      const cards=dues.reduce((a,r)=>a+r.cents,0);
+      return {name:d.toLocaleDateString("es-AR",{month:"long",year:"numeric"}),dues,cards,free:income-fixed-cards};
+    });
+    const form=`<form class="form-stack" data-form="salary">
+      <label>Sueldo neto mensual<input required name="income" inputmode="decimal" type="number" min="0.01" step="0.01" max="99999999999" placeholder="0" value="${income/100||""}"></label>
+      <label>Gastos fijos sin cuotas<input name="fixed" inputmode="decimal" type="number" min="0" max="99999999999" step="0.01" placeholder="0" value="${fixed/100||""}"></label>
+      <button type="submit" class="primary-btn" style="background:#076751;color:white;padding:14px;border-radius:15px">Ver mis próximos 6 meses</button></form>`;
+    return `<div class="page-head"><h1 style="font-size:1.55rem">Tu sueldo futuro</h1><button class="ghost-btn small" data-nav="dashboard">Inicio</button></div>
+      <div class="overview" style="display:flex;flex-direction:column;width:min(100%,620px);margin:auto">
+      ${!income?`<section class="fd-box">${form}</section>`:`
+      <details class="card"><summary style="cursor:pointer">Sueldo ${fmt(income)} · Fijos ${fmt(fixed)} · Editar</summary>${form}</details>
+      ${months.slice(1).map((m,i)=>{
+        const change=i?months[i].cards-m.cards:0;
+        const percent=Math.round((fixed+m.cards)*100/income);
+        return `<section class="${i?"fd-box":"balance"}" style="gap:9px">
+          <div class="fd-row"><b style="text-transform:capitalize">${m.name}</b><span>${percent}% comprometido</span></div>
+          <strong style="font-size:1.5rem;${m.free<0?'color:'+(i?'var(--danger)':'#ffccbb'):''}">${m.free<0?"Te faltan":"Te quedan"} ${fmt(Math.abs(m.free))}</strong>
+          <div style="background:#92ad9e42;border-radius:10px;overflow:hidden"><div style="height:8px;width:${Math.min(100,percent)}%;background:${m.free<0?"#ed735d":i?"#159c76":"#ccfa99"}"></div></div>
+          ${change>0?`<b>Se liberan ${fmt(change)}</b>`:""}
+          ${m.dues.length?`<details><summary>Cuotas · ${fmt(m.cards)}</summary>${m.dues.map(r=>`<div class="fd-row"><span>${String(r.plan.label).replaceAll("&","&amp;").replaceAll("<","&lt;")} · ${r.number}/${r.plan.count}</span><b>${fmt(r.cents)}</b></div>`).join("")}</details>`:"<span>Sin cuotas cargadas</span>"}
+        </section>`;
+      }).join("")}`}
+      <button class="ghost-btn" data-nav="cards">Mis tarjetas →</button></div>`;
+  }
+
   renderView(viewState) {
+    if(this.ui.view==="salary") return this.salaryPanel();
     if(this.ui.view==="week") return this.weeklyPanel();
     if(this.ui.view==="radar") return this.radarPanel();
     if (this.ui.view === "simulate") return this.purchasePanel();
@@ -712,18 +749,15 @@ export class App {
     if (this.ui.view === "prediction") return PredictionPanel({ state: viewState });
     if (this.ui.view === "history") return MonthlyHistoryPanel({ state: viewState });
     if (this.ui.view === "settings") return SettingsPanel({ state: viewState });
-    const weekly=this.weeklyPlan();
-    const next=weekly.due[0];
-    const hint=next?(next.date<weekly.today?"Cuota vencida":formatDate(next.date))+" · "+money(next.cents/100,this.state.settings.currency):"Ver plan de ahorro";
-    return `<button class="ghost-btn" style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap" data-nav="week"><b>Tu semana</b><span>${hint} →</span></button><div class="two-col"><button class="ghost-btn" data-nav="radar">${icon("target")} Radar de ahorro</button><button class="primary-btn" data-nav="simulate">${icon("calculator")} ¿Me lo puedo comprar?</button></div>` + Dashboard({ state: viewState });
+    return Dashboard({state:viewState});
   }
 
   renderBottomNav() {
     const items = [
       ["dashboard", "home", "Inicio"],
-      ["movements", "list", "Movs"],
+      ["movements", "list", "Gastos"],
       ["budget", "target", "Presup."],
-      ["prediction", "chart", "Predic."],
+      ["salary", "chart", "Futuro"],
       ["history", "repeat", "Meses"],
       ["settings", "settings", "Ajustes"]
     ];
@@ -845,6 +879,12 @@ export class App {
     event.preventDefault();
     const form = event.target;
     const type = form.dataset.form;
+    if(type==="salary"){
+      const cents=k=>Math.round(Number(form.elements[k].value)*100);
+      this.updateSettings({salaryPlan:{currency:this.state.settings.currency,income:cents("income"),fixed:cents("fixed")}},"Guardado");
+      window.scrollTo(0,0);
+      return;
+    }
     if(type==="week-save"){
       const m=this.weeklyPlan().receipts.find(x=>x.id===form.dataset.id);
       const n=Math.round(Number(form.elements.saving.value)*100);
@@ -932,6 +972,7 @@ export class App {
   }
 
   useLocal() {
+    this.ui.cloudSession=null;
     this.state = loadState();
     this.ui.localOnly = true;
     this.ui.showAuth = false;
@@ -956,16 +997,16 @@ export class App {
       this.render();
       const action = this.ui.auth.mode === "signup" ? cloudSignUp : cloudSignIn;
       const session = await action({ login: data.login, password: data.password });
-      this.ui.cloudSession = session;
       const remote = await fetchRemoteState(session);
       if (remote) {
         this.state = normalizeState(remote);
-        saveState(this.state);
+
       } else {
         this.state = normalizeState(null);
-        saveState(this.state);
+
         await saveRemoteState(session, this.state);
       }
+      this.ui.cloudSession=session;
       this.ui.showAuth = false;
       this.ui.localOnly = false;
       this.ui.cloudSync = "synced";
@@ -1162,7 +1203,7 @@ export class App {
   }
 
   resetData() {
-    this.state = resetState();
+    this.state = this.ui.cloudSession ? normalizeState(null) : resetState();
     this.persist("Datos reseteados");
     this.ui.modal = null;
     this.render();
@@ -1195,14 +1236,14 @@ export class App {
     }
   }
 
-  updateSettings(settings, message = "Configuracion guardada") {
+  updateSettings(settings, message = "Guardado") {
     this.state.settings = { ...this.state.settings, ...settings };
     this.persist(message);
     this.render();
   }
 
   async persist(message) {
-    const result = saveState(this.state);
+    const result = this.ui.cloudSession ? {ok:true} : saveState(this.state);
     if (!result.ok) {
       this.toast("No se pudo guardar");
       return;
