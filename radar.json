@@ -1,0 +1,58 @@
+{
+  "updated": "2026-12-25T20:26:42.128116-03:00",
+  "failed": [
+    "MODO"
+  ],
+  "candidates": [
+    {
+      "source": "Cuenta DNI",
+      "name": "Día",
+      "url": "https://www.bancoprovincia.com.ar/cuentadni/contenidos/cdniBeneficios/detalle/dia"
+    },
+    {
+      "source": "Cuenta DNI",
+      "name": "Nini",
+      "url": "https://www.bancoprovincia.com.ar/cuentadni/contenidos/cdniBeneficios/detalle/nini"
+    },
+    {
+      "source": "Cuenta DNI",
+      "name": "Josimar",
+      "url": "https://www.bancoprovincia.com.ar/cuentadni/contenidos/cdniBeneficios/detalle/josimar"
+    },
+    {
+      "source": "Cuenta DNI",
+      "name": "La Anónima",
+      "url": "https://www.bancoprovincia.com.ar/cuentadni/contenidos/cdniBeneficios/detalle/laanonima"
+    },
+    {
+      "source": "Cuenta DNI",
+      "name": "Carrefour",
+      "url": "https://www.bancoprovincia.com.ar/cuentadni/contenidos/cdniBeneficios/detalle/carrefour"
+    },
+    {
+      "source": "Cuenta DNI",
+      "name": "Farmacias y perfumerías",
+      "url": "https://www.bancoprovincia.com.ar/cuentadni/contenidos/cdniBeneficios/detalle/farmaciasyperfumerias"
+    },
+    {
+      "source": "Cuenta DNI",
+      "name": "ChangoMás",
+      "url": "https://www.bancoprovincia.com.ar/cuentadni/contenidos/cdniBeneficios/detalle/changomas"
+    },
+    {
+      "source": "Cuenta DNI",
+      "name": "Supercoop",
+      "url": "https://www.bancoprovincia.com.ar/cuentadni/contenidos/cdniBeneficios/detalle/supercoop"
+    },
+    {
+      "source": "Cuenta DNI",
+      "name": "Cooperativa Obrera",
+      "url": "https://www.bancoprovincia.com.ar/cuentadni/contenidos/cdniBeneficios/detalle/cooperativaobrera"
+    },
+    {
+      "source": "Cuenta DNI",
+      "name": "YPF",
+      "url": "https://www.bancoprovincia.com.ar/cuentadni/contenidos/cdniBeneficios/detalle/especialypf"
+    }
+  ]
+}
