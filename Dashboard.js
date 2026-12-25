@@ -63,7 +63,7 @@ function smallPurchaseNotice(movements,settings) {
         ${group.items.sort((a,b)=>b.date.localeCompare(a.date)).map(item=>`<div class="fd-row" style="margin:10px 0">
           <span>${formatDate(item.date)} · ${safeText(item.description||group.category)}</span><b>${peso(item.cents)}</b></div>`).join("")}
       </details>`).join("")}
-      <small>Se muestra desde 5 compras cuando suman $25.000 o el 2% de tu presupuesto mensual. No incluye cuotas identificadas, pagos recurrentes ni categorías de gastos fijos.</small>
+      
       <button data-nav="movements">Ver movimientos →</button>
     </details>
   </section>`;
@@ -96,14 +96,20 @@ export const Dashboard = ({ state }) => {
           <button data-action="open-income">${icon("plus")} Ingreso</button>
         </div>
       </section>
+      <div class="tools-feed">
+        <button data-nav="salary">${icon("chart")} Tu sueldo futuro</button>
+        <button data-nav="week">${icon("repeat")} Tu semana</button>
+        <button data-nav="simulate">${icon("calculator")} ¿Me alcanza?</button>
+        <button data-nav="radar">${icon("target")} Radar de ahorro</button>
+      </div>
       <section class="fd-box plan">
         <div class="fd-row"><h2>Presupuesto</h2><span>${month}</span></div>
         ${m.budget ? `
           <div class="fd-row"><b>${used}% usado</b><span>de ${cash(m.budget)}</span></div>
           <progress aria-label="Presupuesto usado" value="${Math.min(100,used)}" max="100"></progress>
           ${p.remainingDays ? `<div class="fd-pair">${stat("Margen diario",p.recommendedDaily)}${stat("Reservado",p.recurringPendingTotal)}</div>
-          <small>Desde mañana, descontando los pagos recurrentes pendientes.</small>` : "<p>Hoy cierra el mes.</p>"}
-        ` : `<p>Definí cuánto querés gastar este mes para ver tu margen diario después de los pagos pendientes.</p>`}
+          ` : "<p>Hoy cierra el mes.</p>"}
+        ` : `<p>Sin presupuesto.</p>`}
         <button data-nav="budget">${icon("target")} ${m.budget ? "Editar" : "Definir"} presupuesto</button>
       </section>
       ${smallPurchaseNotice(movements,settings)}
@@ -111,7 +117,7 @@ export const Dashboard = ({ state }) => {
         <div class="fd-row"><h2>Cierre estimado</h2><button data-nav="prediction">Ver proyección →</button></div>
         ${movements.length ? `<div class="fd-pair">${stat("Gasto previsto",p.projected)}${stat(p.projectedSavings < 0 ? "Déficit estimado" : "Ahorro estimado",Math.abs(p.projectedSavings))}</div>
         ${m.budget && p.difference < 0 ? `<p class="over">Al ritmo actual, superarías el presupuesto por ${cash(-p.difference)}.</p>` : ""}`
-        : "<p>Registrá el primer movimiento para empezar a proyectar el mes.</p>"}
+        : "<p>Sin movimientos.</p>"}
       </section>
       <section class="fd-box">
         <h2>Gastos por categoría</h2>
