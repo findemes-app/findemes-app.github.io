@@ -149,6 +149,8 @@ export class App {
         ${this.ui.toast ? `<div class="toast">${this.ui.toast}</div>` : ""}
       </main>
     `;
+    const panel=this.root.querySelector("#radar-live");
+    if(panel) this.loadRadarLinks(panel);
   }
 
   renderCloudBar() {
@@ -391,6 +393,57 @@ export class App {
     result.scrollIntoView({block:"start"});
   }
 
+  async loadRadarLinks(panel) {
+    try {
+      const previous=this.radarCache;
+      if(!previous || Date.now()-previous.at>600000) {
+        const response=await fetch("https://raw.githubusercontent.com/findemes-app/findemes-app.github.io/radar-data/radar.json",{
+          cache:"no-store",credentials:"omit",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(12000)
+        });
+        if(!response.ok) throw Error();
+        this.radarCache={at:Date.now(),data:await response.json()};
+      }
+      if(!panel.isConnected) return;
+      const {updated,candidates,failed}=this.radarCache.data;
+      const age=Date.now()-Date.parse(updated);
+      if(!Number.isFinite(age)||age>36*3600000||age< -300000) throw Error();
+      const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Argentina/Buenos_Aires"}).format(new Date());
+      const list=document.createElement("div");
+      const sources=["MODO","Cuenta DNI"];
+      let count=0;
+      for(const source of sources){
+        const group=document.createElement("details");
+        const title=document.createElement("summary");
+        group.append(title);
+        let size=0;
+        for(const row of candidates.slice(0,150)){
+          if(row.source!==source || typeof row.name!=="string" || !row.name.trim()) continue;
+          const allowed=source==="MODO"
+            ? /^https:\/\/www\.modo\.com\.ar\/promos\/[a-zA-Z0-9_-]+$/
+            : /^https:\/\/www\.bancoprovincia\.com\.ar\/cuentadni\/contenidos\/cdniBeneficios\/detalle\/[a-z0-9_]+$/;
+          if(!allowed.test(row.url)|| (row.end && row.end<today)) continue;
+          const link=document.createElement("a");
+          link.textContent=row.name.slice(0,100)+" ↗";
+          link.href=row.url;
+          link.target="_blank";
+          link.rel="noopener noreferrer";
+          link.style.cssText="display:block;padding:9px;color:var(--primary)";
+          group.append(link);
+          size++;
+        }
+        title.style.cssText="cursor:pointer;padding:12px 0;font-weight:650";
+        title.textContent=source+" · "+(failed.includes(source)?"Sin actualizar":size+" enlaces");
+        count+=size;
+        list.append(group);
+      }
+      const note=document.createElement("small");
+      note.textContent="Relevamiento del "+new Date(updated).toLocaleDateString("es-AR",{timeZone:"America/Argentina/Buenos_Aires"})+". Verificá vigencia, banco y tope. Estos enlaces no se usan para calcular el ahorro.";
+      panel.replaceChildren(note,list);
+    } catch {
+      panel.textContent="No hay un catálogo reciente. Consultá las fuentes oficiales.";
+    }
+  }
+
   radarPanel() {
     return `<div class="page-head"><h1>Radar de ahorro</h1>
       <button class="ghost-btn small" data-nav="dashboard">Inicio</button></div>
@@ -405,7 +458,9 @@ export class App {
               <option value="nfc">Cuenta DNI · Visa crédito NFC</option>
             </select></label>
           <div id="radar-results" aria-live="polite" style="display:grid;gap:14px">${this.radarResults()}</div>
-          <small>Estimaciones sobre productos elegibles. Revisá las condiciones antes de pagar. Última revisión del catálogo: 25/12/2026.</small>
+          <small>Estimaciones sobre productos elegibles. Revisá las condiciones antes de pagar. Cálculos revisados el 25/12/2026.</small>
+          <h2>Más beneficios para consultar</h2>
+          <div id="radar-live" aria-live="polite">Buscando enlaces recientes…</div>
           <div class="fd-row">
             <a style="color:var(--primary)" href="https://www.modo.com.ar/promos" target="_blank" rel="noopener noreferrer">Ver MODO ↗</a>
             <a style="color:var(--primary)" href="https://www.bancoprovincia.com.ar/cuentadni/" target="_blank" rel="noopener noreferrer">Ver Cuenta DNI ↗</a>
