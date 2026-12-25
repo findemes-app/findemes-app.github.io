@@ -11,7 +11,7 @@ import { AuthPanel } from "./AuthPanel.js?v=15";
 import { IndependentModePanel } from "./IndependentModePanel.js?v=15";
 import { icon } from "./icons.js?v=15";
 import { getDashboardMetrics, money } from "./calculations.js?v=15";
-import { comparePurchase, installments, firstDue } from "./prediction.js?v=15";
+import { getPrediction, comparePurchase, installments, firstDue } from "./prediction.js?v=15";
 import { parseLocalDate, formatDate, todayISO } from "./dateUtils.js?v=15";
 import { exportCSV, exportJSON, loadState, normalizeState, resetState, saveState } from "./storage.js?v=15";
 import { normalizeIndependentMode } from "./independentMode.js?v=15";
@@ -52,6 +52,9 @@ export class App {
     loadCloudSession();
     this.render();
     this.root.addEventListener("click", (event) => this.handleClick(event));
+    this.root.addEventListener("toggle",event=>{
+      if(event.target.id==="financing") event.target.querySelector("fieldset").disabled=!event.target.open;
+    },true);
     this.root.addEventListener("submit", (event) => this.handleSubmit(event));
     this.root.addEventListener("change", (event) => this.handleChange(event));
     this.root.addEventListener("input", (event) => this.handleInput(event));
@@ -289,12 +292,15 @@ export class App {
       <input name="${name}" type="number" inputmode="${step==="1"?"numeric":"decimal"}" required min="${min}" max="${name==="terms"?120:99999999999}" step="${step}" value="${value}" placeholder="0"></label>`;
     return `<div class="page-head"><h1 style="font-size:clamp(1.35rem,5vw,2rem)">¿Me lo puedo comprar?</h1>
       <button class="ghost-btn small" data-nav="dashboard">Inicio</button></div>
-      <div class="overview">
+      <div class="overview" style="width:min(100%,560px);margin:auto;grid-template-columns:minmax(0,1fr)">
         <section class="fd-box">
-          <h2>Compará antes de gastar</h2>
           <form class="form-stack" data-form="simulate">
-            ${number("Precio de contado","cash","0.01")}
-            ${number("Precio total en cuotas, con intereses incluidos","financed","0.01")}
+            ${number("¿Cuánto cuesta al contado?","cash","0.01")}
+            <div id="quick-answer" aria-live="polite"><small>Probá un importe. No se registra ningún gasto.</small></div>
+            <details id="financing">
+            <summary style="padding:14px;cursor:pointer;font-weight:700;color:var(--primary);background:var(--surface-soft);border-radius:14px">Comparar con cuotas</summary>
+            <fieldset disabled style="display:grid;gap:14px;padding:16px 0 0;border:0;min-width:0;margin:0">
+            ${number("Total en cuotas, con intereses","financed","0.01")}
             ${number("Cantidad de cuotas","terms","1","1",3)}
             <label>Tarjeta<select name="source">
               ${cards.map((c,i)=>`<option value="${i}">${String(c.name).replaceAll("&","&amp;").replaceAll("<","&lt;")}</option>`).join("")}
@@ -302,18 +308,49 @@ export class App {
             </select></label>
             <label>Primer vencimiento estimado<input type="date" name="first" required min="${today}" value="${initial}"></label>
             <small>Verificá la fecha con tu banco. En modo manual se repite ese día cada mes.</small>
-            ${number("Margen mensual desde el mes que viene","free","0")}
-            <small>Ingresá lo que te queda cada mes después de tus gastos habituales y del ahorro que querés reservar, antes de pagar las cuotas cargadas en FindeMes.</small>
+            ${number("¿Cuánto te sobra por mes antes de pagar cuotas?","free","0")}
+            <small>Desde el mes que viene, descontá tus gastos y el ahorro que querés guardar. Las cuotas cargadas las descontamos nosotros.</small>
             <button type="submit" style="background:#076751;color:white;border-radius:14px;min-height:48px">Comparar opciones</button>
+            </fieldset>
+            <div id="comparison" style="display:grid;gap:12px;scroll-margin-top:85px" tabindex="-1" aria-live="polite"></div>
+            </details>
           </form>
-        </section>
-        <section class="fd-box" id="comparison" style="scroll-margin-top:85px" tabindex="-1" aria-live="polite">
-          <h2>Impacto en tu bolsillo</h2><p>Vas a ver cuánto te quedaría cada mes con cada opción. Esta prueba no guarda compras ni modifica el saldo.</p>
         </section>
       </div>`;
   }
 
+  quickPurchase(form) {
+    const field=form.elements.cash;
+    const output=form.querySelector("#quick-answer");
+    if(!field.value || !field.validity.valid) {
+      output.innerHTML="<small>Ingresá un precio mayor a cero, con hasta dos decimales.</small>";
+      return;
+    }
+    const {settings,movements}=this.state;
+    if(!movements.length){
+      output.innerHTML='<p>Falta tu saldo para hacer la cuenta.</p><button type="button" data-action="open-income">Registrar ingreso</button>';
+      return;
+    }
+    const p=getPrediction(movements,settings);
+    const balance=getDashboardMetrics(movements,settings).balance;
+    const remaining=balance-(p.projected-p.accumulated);
+    const limited=p.budget>0 && p.difference<remaining;
+    const available=Math.round(100*(limited?p.difference:remaining));
+    const delta=available-Math.round(Number(field.value)*100);
+    const fmt=n=>(n/100).toLocaleString("es-AR",{style:"currency",currency:settings.currency,minimumFractionDigits:n%100?2:0});
+    const title=delta<0 ? "Te faltarían" : delta===0 ? "Llegás justo" : "Te quedarían";
+    output.innerHTML=`<div style="padding:22px;border-radius:18px;background:${delta<0?"#713332":"#075543"};color:white">
+      <b>${title}</b><div style="font-size:clamp(1.6rem,6vw,2.3rem);font-weight:750;margin:6px 0">${fmt(Math.abs(delta))}</div>
+      ${limited?(delta<0?"para no pasarte del presupuesto":"de tu presupuesto mensual"):"al cierre del mes, según tus registros"}
+      </div>
+      <details style="margin-top:14px"><summary style="cursor:pointer">¿Cómo se calculó?</summary>
+      <p>Saldo registrado: ${fmt(Math.round(balance*100))}. Gastos pendientes y estimados: ${fmt(Math.round((p.projected-p.accumulated)*100))}.</p>
+      <p>${limited?"El presupuesto limita lo que podés gastar. ":""}Margen antes de comprar: ${fmt(available)}. La estimación depende de que tus movimientos estén al día.</p></details>`;
+  }
+
   compareForm(form) {
+    this.quickPurchase(form);
+    if(!form.querySelector("#financing").open) return;
     const f=Object.fromEntries(new FormData(form));
     const cents=n=>Math.round(Number(n)*100);
     const card=this.state.settings.cards?.[f.source];
@@ -340,7 +377,7 @@ export class App {
       <span>${label(r)} · ${r[k]<0?"Faltarían":"Quedarían"} ${moneyOf(Math.abs(r[k]))}</span></div>`;
     result.innerHTML=`<h2>${verdict}</h2>
       <p>${extra===0?"El precio total es el mismo.": "En cuotas pagarías "+moneyOf(Math.abs(extra))+(extra>0?" más.":" menos.")}</p>
-      <b>Menor margen en cada opción</b>
+      <details><summary style="cursor:pointer">Ver detalle mes a mes</summary><p>Menor margen en cada opción</p>
       ${verdictLine("Contado",a,"cash")}${verdictLine("Cuotas",b,"credit")}
       <small>Este mes se usa el saldo registrado menos los gastos pendientes y estimados${this.state.settings.monthlyBudget?" y se respeta el presupuesto":""}. Después se descuenta del margen informado lo que ya debés en cuotas. No se arrastran saldos entre meses.</small>
       <h2>Margen por mes</h2>
@@ -349,9 +386,9 @@ export class App {
         <small>${r.payment?formatDate(r.payment.date)+" · cuota "+r.payment.number+" de "+f.terms+" · "+moneyOf(r.payment.cents):"Sin cuota nueva"}</small>
         <div class="fd-pair">${["cash","credit"].map(k=>`<div><span>${k==="cash"?"Contado":"Cuotas"}</span><strong class="${r[k]<0?"over":""}">${moneyOf(r[k])}</strong></div>`).join("")}</div>
       </article>`).join("")}
-      <small>El cálculo termina en el último vencimiento. No comprueba el límite de la tarjeta ni el saldo del banco.</small>`;
+      <small>El cálculo termina en el último vencimiento. No comprueba el límite de la tarjeta ni el saldo del banco.</small></details>`;
     result.focus({preventScroll:true});
-    if(window.innerWidth<800) result.scrollIntoView({block:"start"});
+    result.scrollIntoView({block:"start"});
   }
 
   renderView(viewState) {
@@ -532,7 +569,8 @@ export class App {
         ? "Primera cuota · " + (Math.ceil(cents/count)/100).toLocaleString("es-AR",{style:"currency",currency:this.state.settings.currency}) : "";
     }
     if(target.form?.dataset.form==="simulate") {
-      this.root.querySelector("#comparison").textContent="Compará de nuevo para ver los importes actualizados.";
+      if(target.name==="cash") this.quickPurchase(target.form);
+      this.root.querySelector("#comparison").textContent="";
     }
     if (target.dataset.calc !== undefined) {
       this.ui.calculator[target.name] = target.value;
