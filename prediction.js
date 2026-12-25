@@ -1,3 +1,4 @@
+import { toISODate, formatDate } from "./dateUtils.js?v=15";
 import { daysInCurrentMonth, daysRemainingInMonth, parseLocalDate } from "./dateUtils.js?v=15";
 import { currentMonthExpenses, currentMonthIncome, historicalDailyAverage, totalByType } from "./calculations.js?v=15";
 
@@ -51,12 +52,19 @@ export const getPrediction = (movements, settings, reference = new Date()) => {
   const averageDaily = accumulated / elapsedDays;
   // Los gastos programados se cuentan por fecha, sin extrapolarlos a diario.
   const fixed = new Set(["Alquiler", "Servicios", "Impuestos", "Gimnasio", "Tarjeta"]);
-  const variable = item => !item.recurring?.enabled && !fixed.has(item.category);
+  const variable = item => !String(item.id).startsWith("cuota-") && !item.recurring?.enabled && !fixed.has(item.category);
   const dailyVariable = totalByType(expenses.filter(item =>
     variable(item) && parseLocalDate(item.date) <= reference), "expense") / elapsedDays;
   const historyAverageDaily = historicalDailyAverage(movements.filter(variable), reference);
   const blendedDaily = historyAverageDaily > 0 ? dailyVariable * 0.65 + historyAverageDaily * 0.35 : dailyVariable;
   const pendingRecurring = getPendingRecurringExpenses(movements, reference);
+  const month = toISODate(reference).slice(0,7);
+  for (const row of installments(settings, movements)) {
+    if (!row.paid && row.date.slice(0,7) <= month) pendingRecurring.push({
+      description: "Tarjeta · cuota " + row.number + "/" + row.plan.count + " · " + formatDate(row.date),
+      occurrences: 1, pendingAmount: row.cents / 100
+    });
+  }
   const recurringPendingTotal = pendingRecurring.reduce((sum, item) => sum + item.pendingAmount, 0);
   const projected = accumulated + blendedDaily * remainingDays + recurringPendingTotal;
   const budget = Number(settings.monthlyBudget || 0);
@@ -87,3 +95,32 @@ export const getPrediction = (movements, settings, reference = new Date()) => {
     risk
   };
 };
+
+// El banco puede desplazar las fechas por feriados o por la acreditación de la compra.
+const dayInMonth = (base, offset, day) => {
+  const y = base.getFullYear(), m = base.getMonth() + offset;
+  return new Date(y, m, Math.min(day, new Date(y, m + 1, 0).getDate()));
+};
+
+export function firstDue(date, card) {
+  const purchase = parseLocalDate(date);
+  const closing = dayInMonth(purchase, purchase.getDate() > card.close ? 1 : 0, card.close);
+  const sameMonth = dayInMonth(closing, 0, card.due);
+  return toISODate(sameMonth > closing ? sameMonth : dayInMonth(closing, 1, card.due));
+}
+
+export function installments(settings, movements) {
+  const ids = new Set(movements.map(m => m.id));
+  return (settings.plans || []).flatMap(plan => {
+    if (!Number.isInteger(plan.count) || plan.count < 1 || plan.count > 120 ||
+        !Number.isSafeInteger(plan.cents) || plan.cents < plan.count ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(plan.first)) return [];
+    const first = parseLocalDate(plan.first);
+    return Array.from({length:plan.count}, (_,i) => {
+      const id = "cuota-" + plan.id + "-" + i;
+      const cents = Math.floor(plan.cents / plan.count) + Number(i < plan.cents % plan.count);
+      return { id, plan, number:i+1, cents, paid:ids.has(id) || !!plan.settled?.includes(i),
+        date:toISODate(dayInMonth(first, i, i ? plan.day : first.getDate())) };
+    });
+  }).sort((a,b) => a.date.localeCompare(b.date));
+}
