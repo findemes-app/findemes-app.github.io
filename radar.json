@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-26T12:44:06.355625-03:00",
+  "updated": "2026-12-27T13:17:54.541451-03:00",
   "failed": [
     "MODO"
   ],
@@ -38,16 +38,6 @@
       "source": "Cuenta DNI",
       "name": "ChangoMás",
       "url": "https://www.bancoprovincia.com.ar/cuentadni/contenidos/cdniBeneficios/detalle/changomas"
-    },
-    {
-      "source": "Cuenta DNI",
-      "name": "Supercoop",
-      "url": "https://www.bancoprovincia.com.ar/cuentadni/contenidos/cdniBeneficios/detalle/supercoop"
-    },
-    {
-      "source": "Cuenta DNI",
-      "name": "Cooperativa Obrera",
-      "url": "https://www.bancoprovincia.com.ar/cuentadni/contenidos/cdniBeneficios/detalle/cooperativaobrera"
     },
     {
       "source": "Cuenta DNI",
