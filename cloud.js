@@ -23,23 +23,36 @@ export const normalizeLogin = (value) => {
 };
 
 export const loadCloudSession = () => {
-  try {
-    localStorage.removeItem(SESSION_KEY);
-    sessionStorage.removeItem(SESSION_KEY);
-  } catch {
-    // El login no se recuerda: cada entrada a la app pide usuario y contrasena.
-  }
-  return null;
+  try { return localStorage.getItem(SESSION_KEY); } catch { return null; }
 };
 
-export const saveCloudSession = (session) => {
+export const saveCloudSession = session => {
   try {
-    localStorage.removeItem(SESSION_KEY);
-    sessionStorage.removeItem(SESSION_KEY);
-  } catch {
-    // Sin persistencia de sesion.
-  }
+    if(session?.refresh_token) localStorage.setItem(SESSION_KEY,session.refresh_token);
+    else localStorage.removeItem(SESSION_KEY);
+    return !session || Boolean(session.refresh_token);
+  } catch { return false; }
 };
+
+export const renewSession = async (token) => {
+  const response = await fetch(`${CLOUD_CONFIG.supabaseUrl}/auth/v1/token?grant_type=refresh_token`, {
+    method:"POST", headers:authHeaders(), body:JSON.stringify({refresh_token:token}),
+    signal:AbortSignal.timeout(12000)
+  });
+  if(!response.ok && [400,401,403].includes(response.status) && loadCloudSession()===token) saveCloudSession(null);
+  const fresh=await parseAuthResponse(response);
+  if(loadCloudSession()===token) saveCloudSession(fresh);
+  return fresh;
+};
+
+async function ensureFresh(session){
+  if(Date.now()<session.expires-60000) return;
+  if(!session.refreshing) session.refreshing=renewSession(session.refresh_token).then(fresh=>{
+    if(fresh.user.id!==session.user.id) throw Error("Volvé a entrar.");
+    Object.assign(session,fresh);
+  }).finally(()=>delete session.refreshing);
+  await session.refreshing;
+}
 
 export const cloudSignUp = async ({ login, password }) => {
   ensureConfigured();
@@ -63,10 +76,16 @@ export const cloudSignIn = async ({ login, password }) => {
   return parseAuthResponse(response, email);
 };
 
-export const cloudSignOut = () => saveCloudSession(null);
+export const cloudSignOut = session => {
+  saveCloudSession(null);
+  if(session) fetch(`${CLOUD_CONFIG.supabaseUrl}/auth/v1/logout?scope=local`,{
+    method:"POST",headers:authHeaders(session.access_token),keepalive:true
+  }).catch(()=>{});
+};
 
 export const fetchRemoteState = async (session) => {
   ensureConfigured();
+  await ensureFresh(session);
   const response = await fetch(
     `${CLOUD_CONFIG.supabaseUrl}/rest/v1/user_states?user_id=eq.${session.user.id}&updated_at=not.is.null&select=data,updated_at&limit=1`,
     {
@@ -88,6 +107,7 @@ export const saveRemoteState = async (session, state) => {
   if (session.revision === undefined) throw new Error("Primero cargá los datos de tu cuenta.");
   const data = structuredClone(state);
   const write = async () => {
+    await ensureFresh(session);
     const previous = session.revision;
     const updated_at = new Date(Math.max(Date.now(), previous ? Date.parse(previous) + 1 : 0)).toISOString();
     const query = new URLSearchParams({ select: "updated_at" });
@@ -123,13 +143,14 @@ const parseAuthResponse = async (response, email) => {
     access_token: payload.access_token,
     refresh_token: payload.refresh_token,
     user: payload.user,
-    email,
+    email: email || payload.user?.email,
+    expires: Date.now() + (payload.expires_in || 3600)*1000,
     created_at: new Date().toISOString()
   };
   if (!session.access_token || !session.user?.id) {
     throw new Error("La cuenta se creo, pero falta confirmar el email o activar el inicio directo.");
   }
-  saveCloudSession(session);
+
   return session;
 };
 
