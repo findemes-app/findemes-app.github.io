@@ -42,22 +42,53 @@ export const getPendingRecurringExpenses = (movements, reference = new Date()) =
     }))
     .filter((item) => item.occurrences > 0);
 
+export function monthlyPlan(movements,settings,reference=new Date()) {
+  const plan=settings.monthPlan;
+  if(!plan || plan.currency!==settings.currency) return [];
+  const month=toISODate(reference).slice(0,7);
+  const last=daysInCurrentMonth(reference);
+  const used=new Set();
+  return plan.entries.map(entry=>{
+    const id="plan-"+month+"-"+entry.key;
+    const day=Math.min(last,entry.day||1);
+    const date=month+"-"+String(day).padStart(2,"0");
+    const previous=movements.find(m=>m.id===id);
+    const linked=plan.links?.[id];
+    const existing=previous||movements.find(m=>m.id===linked && m.type===entry.type && m.date.startsWith(month));
+    const possible=movements.filter(m=>!used.has(m.id)&&m.type===entry.type&&m.date.startsWith(month)&&
+      !String(m.id).startsWith("plan-")&&!String(m.id).startsWith("cuota-") &&
+      !Object.values(plan.links||{}).includes(m.id) &&
+      (String(m.description||"").trim().toLowerCase()===entry.label.toLowerCase() ||
+       (m.type==="income" && Math.round(m.amount*100)===entry.cents) ||
+       (m.category===entry.label && Math.round(m.amount*100)===entry.cents)));
+    const match=existing||possible[0];
+    if(match) used.add(match.id);
+    return {...entry,id,date,done:!!existing,possible:existing?null:possible[0],amount:entry.cents/100};
+  });
+}
+
 export const getPrediction = (movements, settings, reference = new Date()) => {
   const expenses = currentMonthExpenses(movements, reference);
   const income = currentMonthIncome(movements, reference);
   const accumulated = totalByType(expenses, "expense");
-  const monthlyIncome = totalByType(income, "income");
+  const planRows=monthlyPlan(movements,settings,reference);
+  const pendingPlan=planRows.filter(r=>!r.done && !r.possible);
+  const monthlyIncome = totalByType(income, "income")+pendingPlan.filter(e=>e.type==="income").reduce((n,e)=>n+e.amount,0);
   const elapsedDays = Math.max(reference.getDate(), 1);
   const remainingDays = daysRemainingInMonth(reference);
   const averageDaily = accumulated / elapsedDays;
   // Los gastos programados se cuentan por fecha, sin extrapolarlos a diario.
   const fixed = new Set(["Alquiler", "Servicios", "Impuestos", "Gimnasio", "Tarjeta"]);
-  const variable = item => !String(item.id).startsWith("cuota-") && !item.recurring?.enabled && !fixed.has(item.category);
+  const variable = item => !String(item.id).startsWith("plan-") && !planRows.some(r=>r.possible?.id===item.id || settings.monthPlan.links?.[r.id]===item.id) && !String(item.id).startsWith("cuota-") && !item.recurring?.enabled && !fixed.has(item.category);
   const dailyVariable = totalByType(expenses.filter(item =>
     variable(item) && parseLocalDate(item.date) <= reference), "expense") / elapsedDays;
   const historyAverageDaily = historicalDailyAverage(movements.filter(variable), reference);
   const blendedDaily = historyAverageDaily > 0 ? dailyVariable * 0.65 + historyAverageDaily * 0.35 : dailyVariable;
   const pendingRecurring = getPendingRecurringExpenses(movements, reference);
+  for(const entry of pendingPlan.filter(e=>e.type==="expense")){
+    if(pendingRecurring.some(r=>r.recurring?.enabled && [r.description,r.category].includes(entry.label))) continue;
+    pendingRecurring.push({description:String(entry.label).replaceAll("&","&amp;").replaceAll("<","&lt;"),occurrences:1,pendingAmount:entry.amount});
+  }
   const month = toISODate(reference).slice(0,7);
   for (const row of installments(settings, movements)) {
     if (!row.paid && row.date.slice(0,7) <= month) pendingRecurring.push({
@@ -77,7 +108,7 @@ export const getPrediction = (movements, settings, reference = new Date()) => {
   const savingsRate = monthlyIncome ? (projectedSavings / monthlyIncome) * 100 : 0;
 
   return {
-    accumulated,
+    planRows, accumulated,
     monthlyIncome,
     averageDaily,
     historyAverageDaily,
