@@ -73,7 +73,7 @@ export class App {
       this.ui.view="dashboard";
       history.pushState({view:"dashboard"},"","#dashboard");
       this.render();
-      if(this.root.querySelector("[data-pulse-card]")){window.scrollTo(0,0);return;}const d=this.root.querySelector("#monthly-pending");
+      if(!this.root.querySelector('[data-action="fixed-open"]')){window.scrollTo(0,0);return;}this.navigate("month");const d=this.root.querySelector("#monthly-pending");
       if(d){d.open=true;d.scrollIntoView({block:"center"});}
     });
     let currentMonth=todayISO();
@@ -108,7 +108,7 @@ export class App {
 
   viewFromHash() {
     const view = window.location.hash.replace("#", "");
-    return ["salary","week","directory", "radar", "simulate", "cards", "dashboard", "movements", "budget", "prediction", "history", "settings"].includes(view) ? view : "dashboard";
+    return ["month","salary","week","directory", "radar", "simulate", "cards", "dashboard", "movements", "budget", "prediction", "history", "settings"].includes(view) ? view : "dashboard";
   }
 
   applyHistoryState() {
@@ -167,15 +167,15 @@ export class App {
       calculator: this.ui.calculator
     };
     document.documentElement.dataset.theme = this.state.settings.theme;
+    const prefsOpen=this.root.querySelector(".fd-prefs")?.open;
     this.root.innerHTML = `
-      <main class="app-shell">
+      <main class="app-shell fd-app ${this.ui.showAuth?"fd-login":""}" data-screen="${this.ui.view}">
         <header class="topbar">
-          <div>
-            <span class="app-mark">${icon("wallet")}</span>
-            <strong>FindeMes 2.0</strong>
+          <div class="fd-brand">
+            <svg viewBox="0 0 40 40" width="38" height="38" aria-hidden="true"><rect width="40" height="40" rx="13" fill="#00664e"/><path d="M10 29V16a6 6 0 0 1 6-6h15l-4 6H16v4h9l-4 6h-5v3Z" fill="#d2ffad"/><circle cx="28" cy="27" r="3.3" fill="white"/></svg>
+            <strong>Fin de Mes</strong>
           </div>
-          ${(this.ui.showAuth && !this.ui.localOnly)||this.ui.guide ? "" : '<button class="ghost-btn small" data-nav="cards">Tarjetas</button>'}
-          <button class="icon-btn" data-action="open-calculator" aria-label="Calculadora">${icon("calculator")}</button>
+          ${this.ui.showAuth||this.ui.guide?"":`<button class="icon-btn" data-action="open-calculator" aria-label="Calculadora">${icon("calculator")}</button>`}
         </header>
         <div class="content">
           ${
@@ -195,6 +195,7 @@ export class App {
         ${this.ui.toast ? `<div class="toast">${this.ui.toast}</div>` : ""}
       </main>
     `;
+    if(prefsOpen&&this.root.querySelector(".fd-prefs")) this.root.querySelector(".fd-prefs").open=true;
     this.root.querySelector(".auth-submit")?.insertAdjacentHTML("beforebegin",
       '<label style="display:flex;align-items:center;gap:10px"><input type="checkbox" name="remember" style="width:20px;height:20px;min-height:0">Recordarme en este dispositivo</label>');
     if(this.ui.view==="radar" && this.ui.radarDraft && this.root.querySelector("#radar-amount")){
@@ -221,6 +222,7 @@ export class App {
           : `Cuenta: ${String(this.ui.cloudSession.email).replace(/@findemes\.local$/i,"").replaceAll("&","&amp;").replaceAll("<","&lt;")}`
       : "Modo local";
     return `
+      <div class="page-head"><h1>Perfil</h1></div>
       <section class="cloud-bar ${connected ? "connected" : "local"}">
         <span>${icon(failed ? "alert" : connected ? "check" : "home")} ${label}</span>
         ${
@@ -308,7 +310,7 @@ export class App {
       ${small&&increase?`<p>Compras chicas · ${fmt(small.total)}</p>`:""}
       ${p.entries.map(([id,n])=>`<div class="fd-row"><span>${formatDate(id.slice(-10))} · ${fmt(n)}</span><button data-action="pilot-undo" data-key="${id}">Deshacer</button></div>`).join("")}
       ${offer?pulse:""}<button data-nav="week">Ver mi semana →</button></details>`;
-    if(!offer)return pulse+summary;
+    if(!offer)return pulse?`<div>${pulse}<details><summary>Mi ahorro</summary>${summary}</details></div>`:summary;
     const attrs=`data-key="${p.key}" data-amount="${p.amount}"`;
     return `<section class="fd-box" style="grid-column:1/-1"><strong>Hoy podrías separar ${fmt(p.amount)}</strong>
       <div class="fd-pair"><button style="background:#075543;color:white;border-radius:14px" data-action="pilot-save" ${attrs}>Ya los separé</button><button data-action="pilot-skip" ${attrs}>Ahora no</button></div>
@@ -812,8 +814,8 @@ export class App {
   }
 
   radarPanel() {
-    return `<div class="page-head"><h1>Radar de ahorro</h1>
-      <button class="ghost-btn small" data-nav="dashboard">Inicio</button></div>
+    return `<div class="page-head"><h1>Beneficios</h1>
+      <button class="ghost-btn small" data-nav="week">Tu semana →</button></div>
       <div class="overview" style="grid-template-columns:minmax(0,1fr);max-width:660px;width:100%;margin:auto">
         <section class="fd-box">
           <label>¿Cuánto vas a gastar en el súper? (ARS)
@@ -857,16 +859,16 @@ export class App {
       const title=!amount?o.rate+"% de ahorro":!o.saving?"Mínimo "+fmt(o.min*100):"Podrías ahorrar "+fmt(o.saving);
       return `<article style="border:1px solid var(--line);border-radius:18px;overflow:hidden">
         <div style="padding:16px;background:${i===0?"#075543;color:white":"var(--surface-soft)"}">
-          <div style="text-transform:capitalize">${when} · ${o.rate}%</div>
+          <div style="text-transform:capitalize">${when} · ${o.name}</div>
           <strong style="display:block;font-size:1.22rem;margin:6px 0">${title}</strong>
-          ${o.name}
+          ${amount?o.rate+"% de descuento":""}
         </div>
-        <div style="padding:14px">
+        <details style="padding:14px"><summary>Cómo aprovecharlo</summary>
           ${o.saving?`<b>Costo estimado: ${fmt(amount-o.saving)}</b>`:""}
           <p>${o.how}</p>
           <small>${o.limit?"Tope por compra: "+fmt(o.limit*100)+".":""} ${o.min?"Desde "+fmt(o.min*100)+".":""}</small>
           <a style="color:var(--primary)" href="${o.url}" target="_blank" rel="noopener noreferrer">Condiciones ↗</a>
-        </div></article>`;
+        </details></article>`;
     }).join("");
   }
 
@@ -1190,33 +1192,44 @@ export class App {
     if (this.ui.view === "budget") return BudgetPanel({ state: viewState });
     if (this.ui.view === "prediction") return PredictionPanel({ state: viewState });
     if (this.ui.view === "history") return MonthlyHistoryPanel({ state: viewState });
-    if (this.ui.view === "settings") return '<button class="ghost-btn" data-action="plan-start">Mi plan mensual →</button>' + SettingsPanel({ state: viewState });
+    if (this.ui.view === "settings") return `<div class="fd-profile">
+      <button data-action="plan-start">${icon("target")} Mi plan mensual</button>
+      <button data-action="toggle-theme">${icon(this.state.settings.theme==="dark"?"sun":"moon")} Tema ${this.state.settings.theme==="dark"?"claro":"oscuro"}</button>
+      <button data-action="open-calculator">${icon("calculator")} Calculadora</button></div>
+      <details class="fd-prefs"><summary>Configuración y datos</summary>${SettingsPanel({state:viewState})}</details>`;
     const pilot=this.savingsPilot();
-    return Dashboard({state:viewState,extraReserve:pilot.total/100,highlight:this.pilotPanel(pilot,this.pulseCard())})+this.fixedNotice()+this.planSummary();
+    const pulse=this.pulseCard();
+    const fixed=this.fixedNotice();
+    const saving=this.pilotPanel(pilot,pulse);
+    if(this.ui.view==="month"){
+      return `<div class="page-head"><h1>Mi mes</h1><button class="ghost-btn small" data-nav="dashboard">← Inicio</button></div>
+        ${this.planSummary()}
+        <div class="fd-profile">
+        ${[["week","repeat","Tu semana"],["budget","target","Presupuesto"],["salary","chart","Sueldo futuro"],["history","list","Historial mensual"],["prediction","chart","Proyección"]].map(([view,sym,label])=>`<button data-nav="${view}">${icon(sym)}${label}</button>`).join("")}
+        </div>
+        ${fixed&&!fixed.includes("fixed-open")?fixed:""}
+        ${saving?`<div class="fd-feature">${saving}</div>`:""}
+        ${Dashboard({state:{...viewState,showReport:true}})}`;
+    }
+    const focus=fixed.includes("fixed-open")?fixed:pulse.includes('data-action="push"')?pulse:fixed||saving;
+    const intro=!viewState.movements.length&&!viewState.settings.monthPlan?
+      '<button data-action="plan-start" class="fd-invite">Organizá tu mes <span>Armar mi plan →</span></button>':"";
+    return Dashboard({state:viewState,extraReserve:pilot.total/100,highlight:focus||intro});
   }
 
   renderBottomNav() {
-    const items = [
-      ["dashboard", "home", "Inicio"],
-      ["movements", "list", "Gastos"],
-      ["budget", "target", "Presup."],
-      ["salary", "chart", "Futuro"],
-      ["history", "repeat", "Meses"],
-      ["settings", "settings", "Ajustes"]
+    const current=this.ui.view==="directory"?"radar":(["settings","movements","radar"].includes(this.ui.view)?this.ui.view:"dashboard");
+    const custom=path=>`<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+    const items=[
+      ["dashboard",icon("home"),"Inicio"],
+      ["movements",icon("list"),"Movimientos"],
+      null,
+      ["radar",custom('<path d="M3 11V4a1 1 0 0 1 1-1h7l10 10-8 8z"/><circle cx="8" cy="8" r="1"/>'),"Beneficios"],
+      ["settings",custom('<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/>'),"Perfil"]
     ];
-    return `
-      <nav class="bottom-nav">
-        ${items
-          .map(
-            ([view, iconName, label]) => `
-              <button data-nav="${view}" class="${this.ui.view === view ? "active" : ""}">
-                ${icon(iconName)}<span>${label}</span>
-              </button>
-            `
-          )
-          .join("")}
-      </nav>
-    `;
+    return `<nav class="bottom-nav fd-dock" aria-label="Principal">${items.map(item=>item?
+      `<button data-nav="${item[0]}" ${current===item[0]?'class="active" aria-current="page"':""}>${item[1]}<span>${item[2]}</span></button>`:
+      `<button class="fd-add" aria-label="Agregar gasto" data-action="open-expense">${icon("plus")}<span>Gasto</span></button>`).join("")}</nav>`;
   }
 
   renderModal() {
@@ -1292,7 +1305,8 @@ export class App {
     const actions = {
       "fixed-add":()=>this.fixedChoice(true),
       "fixed-skip":()=>this.fixedChoice(false),
-      "fixed-open":()=>{const d=this.root.querySelector("#monthly-pending");if(d){this.root.querySelector(".toast")?.remove();d.open=true;d.scrollIntoView({block:"center"});}},
+      "show-all":()=>{this.ui.filters={...this.ui.filters,period:"all",category:"",paymentMethod:""};this.navigate("movements");},
+      "fixed-open":()=>{this.navigate("month");const d=this.root.querySelector("#monthly-pending");if(d){this.root.querySelector(".toast")?.remove();d.open=true;d.scrollIntoView({block:"center"});}},
       "plan-start":()=>this.planStart(),
       "plan-skip":()=>{this.ui.guide=null;this.updateSettings({guideSkipped:true});},
       "plan-prev":()=>{this.planRead(button.form);this.ui.guide.step--;this.render();},
