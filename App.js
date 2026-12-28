@@ -16,7 +16,7 @@ import { parseLocalDate, formatDate, todayISO } from "./dateUtils.js?v=15";
 import { exportCSV, exportJSON, loadState, normalizeState, resetState, saveState } from "./storage.js?v=15";
 import { normalizeIndependentMode } from "./independentMode.js?v=15";
 import {
-  cloudSignIn,
+  CLOUD_CONFIG, cloudSignIn,
   cloudSignOut,
   cloudSignUp,
   fetchRemoteState,
@@ -48,6 +48,14 @@ export class App {
 
   start() {
     this.bindInstallPrompt();
+    navigator.serviceWorker?.addEventListener("message",e=>{
+      if(e.data!=="fd-plan"||this.ui.showAuth||this.ui.modal||this.ui.guide)return;
+      this.ui.view="dashboard";
+      history.pushState({view:"dashboard"},"","#dashboard");
+      this.render();
+      const d=this.root.querySelector("#monthly-pending");
+      if(d){d.open=true;d.scrollIntoView({block:"center"});}
+    });
     let currentMonth=todayISO();
     const roll=()=>{
       const next=todayISO();
@@ -194,7 +202,77 @@ export class App {
             : `<button class="ghost-btn small" data-action="show-auth">Conectar</button>`
         }
       </section>
+      ${connected?this.pushPanel():""}
     `;
+  }
+
+  pushPanel(){
+    const supported="PushManager" in window && "Notification" in window && "serviceWorker" in navigator;
+    if(!supported) return '<p>Para recibir avisos, abrí la app instalada en un dispositivo compatible.</p>';
+    const active=localStorage.getItem("fd-device")===this.ui.cloudSession.user.id && Notification.permission==="granted";
+    return `<section class="card" style="padding:16px">
+      <strong>Vencimientos</strong>
+      <p>El día anterior y el mismo día · 9 h Argentina</p>
+      <button class="ghost-btn wide" data-action="push" ${this.pushBusy?"disabled":""}>${this.pushBusy?"Un momento…":active?"Desactivar avisos":"Activar avisos"}</button>
+      ${this.pushMessage?`<p role="status">${this.pushMessage}</p>`:""}</section>`;
+  }
+
+  async pushRecord(session,endpoint,remove){
+    const url=new URL(CLOUD_CONFIG.supabaseUrl+"/rest/v1/fd_push_devices");
+    if(remove)url.searchParams.set("endpoint","eq."+endpoint);
+    const r=await fetch(url,{method:remove?"DELETE":"POST",signal:AbortSignal.timeout(10000),
+      headers:{apikey:CLOUD_CONFIG.supabaseAnonKey,Authorization:"Bearer "+session.access_token,"Content-Type":"application/json",Prefer:"return=minimal"},
+      body:remove?undefined:JSON.stringify({endpoint})});
+    if(!r.ok)throw Error();
+  }
+
+  async stopPush(session){
+    localStorage.removeItem("fd-device");
+    const reg=await navigator.serviceWorker.getRegistration();
+    const sub=await reg?.pushManager?.getSubscription();
+    if(!sub)return;
+    const cleanup=this.pushRecord(session,sub.endpoint,true).then(()=>true,()=>false);
+    if(!await sub.unsubscribe() && !await cleanup) throw Error();
+  }
+
+  async togglePush(){
+    const s=this.ui.cloudSession;
+    if(!s||this.pushBusy)return;
+    this.pushBusy=true;
+    this.pushMessage="";
+    const active=localStorage.getItem("fd-device")===s.user.id && Notification.permission==="granted";
+    let sub;
+    try{
+      if(active){
+        await this.stopPush(s);
+        this.pushMessage="Avisos desactivados";
+      }else{
+        const permission=await Notification.requestPermission();
+        if(permission!=="granted"){this.pushMessage="Habilitá las notificaciones en los ajustes del dispositivo.";return;}
+        this.render();
+        const reg=await navigator.serviceWorker.getRegistration();
+        if(!reg?.active) throw Error();
+        const r=await fetch(CLOUD_CONFIG.supabaseUrl+"/functions/v1/fd-reminders",{signal:AbortSignal.timeout(10000)});
+        const {key}=await r.json();
+        if(!key||this.ui.cloudSession!==s)throw Error();
+        const old=await reg.pushManager.getSubscription();
+        if(old) await old.unsubscribe();
+        sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:Uint8Array.from(atob(key.replaceAll("-","+").replaceAll("_","/")),c=>c.charCodeAt(0))});
+        if(this.ui.cloudSession!==s)throw Error();
+        await this.pushRecord(s,sub.endpoint,false);
+        if(this.ui.cloudSession!==s)throw Error();
+        localStorage.setItem("fd-device",s.user.id);
+        this.pushMessage="Avisos activados";
+        reg.showNotification("Fin de Mes",{body:"Listo, ya podés recibir avisos.",tag:"fd-test",icon:"./icon-192.png"}).catch(()=>{});
+      }
+    }catch{
+      if(sub)await sub.unsubscribe().catch(()=>{});
+      this.pushMessage="No se pudo completar. Volvé a entrar y probá de nuevo.";
+    }finally{
+      this.pushBusy=false;
+      if(this.ui.cloudSession===s)this.render();
+      else this.pushMessage="";
+    }
   }
 
   cardsPanel() {
@@ -1082,6 +1160,7 @@ export class App {
       "auth-mode": () => this.setAuthMode(button.dataset.mode),
       "use-local": () => this.useLocal(),
       "show-auth": () => this.showAuth(),
+      "push":()=>this.togglePush(),
       "sign-out": () => this.signOut(),
       "sync-now": () => this.syncNow(),
       "close-modal": () => this.openModal(null),
@@ -1271,6 +1350,9 @@ export class App {
   signOut() {
     this.ui.guide=null;
     this.ui.weekAmount=undefined;
+    this.pushMessage="";
+    if(localStorage.getItem("fd-device")===this.ui.cloudSession?.user.id)
+      this.stopPush(this.ui.cloudSession).catch(()=>{});
     cloudSignOut(this.ui.cloudSession);
     this.ui.radarDraft=null;
     this.ui.cloudSession = null;
