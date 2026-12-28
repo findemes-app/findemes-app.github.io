@@ -11,10 +11,10 @@ export const MovementsList = ({ state }) => {
         <span class="eyebrow">${icon("list")} Historial</span>
         <h1>Movimientos</h1>
       </div>
-      <button class="fab-inline" data-action="open-expense">${icon("plus")} Gasto</button>
+      <button class="ghost-btn small" data-action="import-statement">${icon("upload")} Importar</button>
     </section>
 
-    <button class="ghost-btn wide" data-action="import-statement">Importar banco o tarjeta ↑</button>
+
     <section class="card filter-card">
       <div class="segmented">
         ${[
@@ -31,8 +31,8 @@ export const MovementsList = ({ state }) => {
         <label>Desde <input data-filter="from" type="date" value="${filters.from || todayISO()}" /></label>
         <label>Hasta <input data-filter="to" type="date" value="${filters.to || todayISO()}" /></label>
       </div>
-      <div class="two-col">
-        <label>Categoria
+      <details ${filters.category||filters.paymentMethod?"open":""}><summary>Más filtros</summary><div class="two-col">
+        <label>Categoría
           <select data-filter="category">
             <option value="">Todas</option>
             ${settings.categories.map((category) => `<option value="${category}" ${filters.category === category ? "selected" : ""}>${category}</option>`).join("")}
@@ -44,14 +44,14 @@ export const MovementsList = ({ state }) => {
             ${settings.paymentMethods.map((method) => `<option value="${method}" ${filters.paymentMethod === method ? "selected" : ""}>${method}</option>`).join("")}
           </select>
         </label>
-      </div>
+      </div></details>
     </section>
 
     <section class="movement-list">
       ${
         filtered.length
           ? filtered.map((item) => movementItem(item, settings.currency)).join("")
-          : `<div class="empty">${icon("wallet")}<h3>No hay movimientos</h3><p>Cuando registres gastos o ingresos, van a aparecer aca.</p></div>`
+          : `<div class="empty">${icon("wallet")}<h3>No hay movimientos</h3><p>Probá con otro período o agregá un gasto.</p></div>`
       }
     </section>
   `;
