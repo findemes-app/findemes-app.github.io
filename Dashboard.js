@@ -1,9 +1,9 @@
 import { icon } from "./icons.js?v=15";
 import { money, expensesByCategory, dailyExpenseEvolution } from "./calculations.js?v=15";
-import { getPrediction } from "./prediction.js?v=15";
+import { getPrediction, monthlyPlan, installments } from "./prediction.js?v=15";
 import { barList, lineChart } from "./charts.js?v=15";
 
-import { toISODate, formatDate } from "./dateUtils.js?v=15";
+import { toISODate, formatDate, parseLocalDate } from "./dateUtils.js?v=15";
 
 const peso = cents => (cents / 100).toLocaleString("es-AR", {
   style:"currency", currency:"ARS", minimumFractionDigits:cents % 100 ? 2 : 0
@@ -69,6 +69,133 @@ function smallPurchaseNotice(movements,settings) {
   </section>`;
 }
 
+// Proyección local. El sueldo esperado marca el límite del período, nunca suma saldo.
+export function untilPayday(movements,settings,available,reference=new Date()){
+  const today=toISODate(reference),month=today.slice(0,7);
+  const dateAt=(offset,day)=>new Date(reference.getFullYear(),reference.getMonth()+offset,
+    Math.min(day,new Date(reference.getFullYear(),reference.getMonth()+offset+1,0).getDate()),12);
+  const index=iso=>Number(iso.slice(0,4))*12+Number(iso.slice(5,7));
+  const days=(a,b)=>(Date.parse(a)-Date.parse(b))/86400000;
+  const cents=n=>Math.round(n*100);
+  const recorded=movements.filter(m=>m.date<=today);
+  const expenses=recorded.filter(m=>m.type==="expense");
+  const salaries=recorded.filter(m=>m.type==="income"&&/\b(sueldo|salario|haberes|nomina|nómina)\b/i.test(m.description||"")).sort((a,b)=>b.date.localeCompare(a.date));
+  const plan=monthlyPlan(movements,settings,reference);
+  const pay=plan.find(e=>e.type==="income"&&e.day);
+  let target,inferred=false;
+  if(pay){
+    const payment=pay.possible||movements.find(m=>m.id===pay.id||m.id===settings.monthPlan?.links?.[pay.id]);
+    const paid=payment&&payment.date<=today;
+    if(!paid&&pay.date<=today)return {pending:true};
+    target=paid?toISODate(dateAt(1,pay.day)):pay.date;
+  }else{
+    const last=salaries.slice(0,3);
+    if(last.length<3||last.some((m,i)=>index(last[0].date)-index(m.date)!==i))return null;
+    const dates=last.map(m=>Number(m.date.slice(-2))).sort((a,b)=>a-b);
+    const offset=1+index(last[0].date)-index(today);
+    if(offset<0||dates[2]-dates[0]>3)return null;
+    target=toISODate(dateAt(offset,dates[1]));
+    if(target<=today)return null;
+    inferred=true;
+  }
+  const span=days(target,today);
+  if(!(span>0&&span<=35))return null;
+  const labels=new Set(),linked=new Set(Object.values(settings.monthPlan?.links||{}));
+  const commitments=new Map();
+  const add=(date,amount)=>{
+    if(date>=target)return;
+    const key=date<today?today:date;
+    commitments.set(key,(commitments.get(key)||0)+amount);
+  };
+  const norm=v=>String(v||"").trim().toLowerCase();
+  for(const row of [...plan,...(target.slice(0,7)!==month?monthlyPlan(movements,settings,dateAt(1,1)):[])]){
+    if(row.type!=="expense")continue;
+    labels.add(norm(row.label));
+    if(row.possible)linked.add(row.possible.id);
+    if(!row.done&&!row.possible)add(row.date,row.cents);
+  }
+  for(const r of installments(settings,movements))if(!r.paid)add(r.date,r.cents);
+  for(const m of expenses){
+    const freq=m.recurring?.frequency;
+    if(!m.recurring?.enabled||m.recurring.paused||labels.has(norm(m.description))||labels.has(norm(m.category)))continue;
+    for(let i=0;i<span;i++){
+      const iso=new Date(Date.parse(today)+86400000*i).toISOString().slice(0,10);
+      if(iso<=m.date)continue;
+      if(freq==="daily"||freq==="weekly"&&days(iso,m.date)%7===0||
+        freq==="monthly"&&iso===toISODate(dateAt(index(iso)-index(today),Number(m.date.slice(-2))))){
+        const already=expenses.some(x=>x.id!==m.id&&x.date===iso&&norm(x.description)===norm(m.description)&&x.category===m.category);
+        if(!already)add(iso,cents(m.amount));
+      }
+    }
+  }
+  // El saldo general incluye movimientos futuros. Deshacerlos y aplicar solo gastos hasta el cobro.
+  let funds=cents(available);
+  for(const m of movements)if(m.date>today){
+    if(m.type==="income")funds-=cents(m.amount);
+    else {funds+=cents(m.amount);add(m.date,cents(m.amount));}
+  }
+  const scheduled=[...commitments.values()].reduce((a,b)=>a+b,0);
+  const free=funds-scheduled;
+  const cap=Math.max(0,Math.floor(free/(100*span)));
+  const sample=expenses.filter(m=>m.date<today&&days(today,m.date)<=30);
+  const variable=sample.filter(m=>!m.recurring?.enabled&&!linked.has(m.id)&&
+    !/^(plan-|cuota-)/.test(m.id)&&!labels.has(norm(m.description))&&
+    !plan.some(e=>e.type==="expense"&&norm(e.label)===norm(m.category)&&e.cents===cents(m.amount)));
+  const windowDays=variable.reduce((n,m)=>Math.max(n,days(today,m.date)),0);
+  const enough=windowDays>=7&&new Set(variable.map(m=>m.date)).size>=4&&variable.some(m=>days(today,m.date)<=7);
+  const pace=enough?Math.round(variable.reduce((v,m)=>v+cents(m.amount),0)/windowDays):0;
+  let balance=funds,short=null;
+  for(let i=0;i<span;i++){
+    const date=new Date(Date.parse(today)+86400000*i).toISOString().slice(0,10);
+    balance-=pace+(commitments.get(date)||0);
+    if(balance<0&&!short)short=date;
+  }
+  return {target,inferred,span,cap,short,pace:pace/100,windowDays,scheduled:scheduled/100,
+    gap:Math.max(0,-free/100),cut:Math.max(0,Math.ceil(pace/100-cap)),balance:balance/100};
+}
+
+function spendingHistory(movements,cash){
+  const now=new Date();
+  const totals=new Map();
+  let months=0,total=0;
+  for(let i=1;i<=3;i++){
+    const month=toISODate(new Date(now.getFullYear(),now.getMonth()-i,1,12)).slice(0,7);
+    const rows=movements.filter(m=>m.type==="expense"&&m.date.startsWith(month));
+    if(new Set(rows.map(m=>m.date)).size<4)break;
+    months++;
+    for(const m of rows){
+      total+=m.amount;
+      const category=m.category||"Otros";
+      totals.set(category,(totals.get(category)||0)+m.amount);
+    }
+  }
+  if(months<2)return "";
+  const [category,amount]=[...totals].sort((a,b)=>b[1]-a[1])[0];
+  return `<section class="fd-box outlook"><h2>Tu gasto habitual</h2>
+    <strong>${cash(total/months)} por mes</strong>
+    <p>Promedio registrado en los últimos ${months} meses cerrados. Tu mayor gasto fue en ${safeText(category)} · ${cash(amount/months)} por mes.</p></section>`;
+}
+
+function payCard(f,cash,full){
+  const day=iso=>parseLocalDate(iso).toLocaleDateString("es-AR",{day:"numeric",month:"short"});
+  if(!f||f.pending)return full?`<section class="fd-box outlook"><h2>Hasta el próximo cobro</h2>
+    <p>${f?.pending?"Confirmá si ya cobraste el sueldo de este mes.":"Indicá tu día de cobro para calcular cuánto te alcanza."}</p>
+    <button data-action="${f?.pending?"fixed-open":"plan-start"}">${f?.pending?"Revisar cobro":"Configurar mi plan"} →</button></section>`:"";
+  const headline=f.short?`El ${day(f.short)} podría faltarte plata`:f.pace?`A este ritmo llegás al ${day(f.target)}`:`Cobro previsto el ${day(f.target)}`;
+  const advice=f.gap?`Te faltan ${cash(Math.ceil(f.gap))} para cubrir lo reservado, incluso sin gastos extra.`:
+    f.short?`Bajá unos ${cash(f.cut)} por día para llegar al ${day(f.target)}.`:
+    `Margen hasta el cobro: ${cash(f.cap)} por día.`;
+  if(!full)return `<button class="fd-invite" style="display:grid;text-align:left;justify-content:start;gap:5px" data-nav="month"><strong>${headline}</strong><span>${advice} →</span></button>`;
+  return `<section class="fd-box outlook" id="payday"><h2>Hasta el próximo cobro</h2>
+    <strong>${headline}</strong><p>${advice}</p>
+    <details><summary>Cómo se calcula</summary>
+    <p>${f.inferred?"Cobro estimado por los últimos tres sueldos":"Cobro según tu plan"} · ${day(f.target)}</p>
+    <p>Pagos pendientes hasta entonces · ${cash(f.scheduled)}</p>
+    <p>${f.pace?"Gasto variable diario de los últimos "+f.windowDays+" días · "+cash(f.pace):"Todavía faltan gastos registrados para estimar el ritmo."}</p>
+    ${f.pace?`<p>Saldo libre estimado antes de cobrar · ${cash(f.balance)}</p>`:""}
+    <button data-action="plan-start">Revisar mi plan →</button></details></section>`;
+}
+
 export const Dashboard = ({ state, extraReserve=0, highlight="" }) => {
   const { movements, settings, metrics: m } = state;
   const p = getPrediction(movements, settings);
@@ -76,9 +203,14 @@ export const Dashboard = ({ state, extraReserve=0, highlight="" }) => {
   const month = new Date().toLocaleDateString("es-AR", {month:"long", year:"numeric"});
   const reserve = settings.monthPlan?.currency === settings.currency
     ? (settings.salaryPlan?.income || 0) * (settings.monthPlan.rate || 0) / 10000 : 0;
-  const available = m.balance - reserve - extraReserve;
+  const deposits=Object.entries(settings.pilotDeposits||{}).reduce((sum,[id,n])=>id.startsWith(settings.currency+"-")&&Number.isSafeInteger(n)&&n>0?sum+n:sum,0);
+  const available = m.balance - reserve - Math.max(extraReserve,deposits/100);
+  const forecast=untilPayday(movements,settings,available);
+  if(!state.showReport&&forecast?.target&&!/fixed-open|data-action="push"/.test(highlight)){
+    if(forecast.short||(!highlight&&forecast.pace))highlight=payCard(forecast,cash,false);
+  }
   const limit = m.budget ? Math.min(available, m.budget - m.spentMonth) : available;
-  const daily = Math.max(0, Math.floor((limit-p.recurringPendingTotal)/(p.remainingDays+1)));
+  const daily = Math.min(forecast?.cap??Infinity,Math.max(0, Math.floor((limit-p.recurringPendingTotal)/(p.remainingDays+1))));
   const closing = m.balance + (p.monthlyIncome-m.monthlyIncome) - (p.projected-p.accumulated);
   const used = m.budget ? Math.round(m.spentMonth / m.budget * 100) : 0;
   const categories = expensesByCategory(movements).map(item => ({
@@ -114,6 +246,8 @@ export const Dashboard = ({ state, extraReserve=0, highlight="" }) => {
     </div>`;
   }
   return `<div class="overview fd-report">
+      ${payCard(forecast,cash,true)}
+      ${spendingHistory(movements,cash)}
       <section class="fd-box plan">
         <div class="fd-pair">${stat("Ingresos",m.monthlyIncome)}${stat("Gastos",m.spentMonth)}</div>
         <div class="fd-row"><h2>Presupuesto</h2><span>${month}</span></div>
