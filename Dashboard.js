@@ -70,94 +70,8 @@ function smallPurchaseNotice(movements,settings) {
   </section>`;
 }
 
-// Proyección local. El sueldo esperado marca el límite del período, nunca suma saldo.
-export function untilPayday(movements,settings,available,reference=new Date()){
-  const today=toISODate(reference),month=today.slice(0,7);
-  const dateAt=(offset,day)=>new Date(reference.getFullYear(),reference.getMonth()+offset,
-    Math.min(day,new Date(reference.getFullYear(),reference.getMonth()+offset+1,0).getDate()),12);
-  const index=iso=>Number(iso.slice(0,4))*12+Number(iso.slice(5,7));
-  const days=(a,b)=>(Date.parse(a)-Date.parse(b))/86400000;
-  const cents=n=>Math.round(n*100);
-  const recorded=movements.filter(m=>m.date<=today);
-  const expenses=recorded.filter(m=>m.type==="expense");
-  const salaries=recorded.filter(m=>m.type==="income"&&/\b(sueldo|salario|haberes|nomina|nómina)\b/i.test(m.description||"")).sort((a,b)=>b.date.localeCompare(a.date));
-  const plan=monthlyPlan(movements,settings,reference);
-  const pay=plan.find(e=>e.type==="income"&&e.day);
-  let target,inferred=false;
-  if(pay){
-    const payment=pay.possible||movements.find(m=>m.id===pay.id||m.id===settings.monthPlan?.links?.[pay.id]);
-    const paid=payment&&payment.date<=today;
-    if(!paid&&pay.date<=today)return {pending:true};
-    target=paid?payCalendar.salaryDate(pay,reference,1):pay.date;
-  }else if(settings.paySchedule){
-    const paid=salaries.some(m=>m.date.startsWith(month));
-    target=payCalendar.salaryDate(settings.paySchedule,reference,paid?1:0);
-    if(target<=today)return {pending:true,noPlan:true};
-  }else{
-    const last=salaries.slice(0,3);
-    if(last.length<3||last.some((m,i)=>index(last[0].date)-index(m.date)!==i))return null;
-    const dates=last.map(m=>Number(m.date.slice(-2))).sort((a,b)=>a-b);
-    const offset=1+index(last[0].date)-index(today);
-    if(offset<0||dates[2]-dates[0]>3)return null;
-    target=toISODate(dateAt(offset,dates[1]));
-    if(target<=today)return null;
-    inferred=true;
-  }
-  const span=days(target,today);
-  if(!(span>0&&span<=35))return null;
-  const labels=new Set(),linked=new Set(Object.values(settings.monthPlan?.links||{}));
-  const commitments=new Map();
-  const add=(date,amount)=>{
-    if(date>=target)return;
-    const key=date<today?today:date;
-    commitments.set(key,(commitments.get(key)||0)+amount);
-  };
-  const norm=v=>String(v||"").trim().toLowerCase();
-  for(const row of [...plan,...(target.slice(0,7)!==month?monthlyPlan(movements,settings,dateAt(1,1)):[])]){
-    if(row.type!=="expense")continue;
-    labels.add(norm(row.label));
-    if(row.possible)linked.add(row.possible.id);
-    if(!row.done&&!row.possible)add(row.date,row.cents);
-  }
-  for(const r of installments(settings,movements))if(!r.paid)add(r.date,r.cents);
-  for(const m of expenses){
-    const freq=m.recurring?.frequency;
-    if(!m.recurring?.enabled||m.recurring.paused||labels.has(norm(m.description))||labels.has(norm(m.category)))continue;
-    for(let i=0;i<span;i++){
-      const iso=new Date(Date.parse(today)+86400000*i).toISOString().slice(0,10);
-      if(iso<=m.date)continue;
-      if(freq==="daily"||freq==="weekly"&&days(iso,m.date)%7===0||
-        freq==="monthly"&&iso===toISODate(dateAt(index(iso)-index(today),Number(m.date.slice(-2))))){
-        const already=expenses.some(x=>x.id!==m.id&&x.date===iso&&norm(x.description)===norm(m.description)&&x.category===m.category);
-        if(!already)add(iso,cents(m.amount));
-      }
-    }
-  }
-  // El saldo general incluye movimientos futuros. Deshacerlos y aplicar solo gastos hasta el cobro.
-  let funds=cents(available);
-  for(const m of movements)if(m.date>today){
-    if(m.type==="income")funds-=cents(m.amount);
-    else {funds+=cents(m.amount);add(m.date,cents(m.amount));}
-  }
-  const scheduled=[...commitments.values()].reduce((a,b)=>a+b,0);
-  const free=funds-scheduled;
-  const cap=Math.max(0,Math.floor(free/(100*span)));
-  const sample=expenses.filter(m=>m.date<today&&days(today,m.date)<=30);
-  const variable=sample.filter(m=>!m.recurring?.enabled&&!linked.has(m.id)&&
-    !/^(plan-|cuota-)/.test(m.id)&&!labels.has(norm(m.description))&&
-    !plan.some(e=>e.type==="expense"&&norm(e.label)===norm(m.category)&&e.cents===cents(m.amount)));
-  const windowDays=variable.reduce((n,m)=>Math.max(n,days(today,m.date)),0);
-  const enough=windowDays>=7&&new Set(variable.map(m=>m.date)).size>=4&&variable.some(m=>days(today,m.date)<=7);
-  const pace=enough?Math.round(variable.reduce((v,m)=>v+cents(m.amount),0)/windowDays):0;
-  let balance=funds,short=null;
-  for(let i=0;i<span;i++){
-    const date=new Date(Date.parse(today)+86400000*i).toISOString().slice(0,10);
-    balance-=pace+(commitments.get(date)||0);
-    if(balance<0&&!short)short=date;
-  }
-  return {target,inferred,span,cap,short,pace:pace/100,windowDays,scheduled:scheduled/100,
-    gap:Math.max(0,-free/100),cut:Math.max(0,Math.ceil(pace/100-cap)),balance:balance/100};
-}
+export const untilPayday=(...args)=>payCalendar.untilPayday(...args);
+const cashWindow=(...args)=>payCalendar.cashWindow(...args);
 
 function spendingHistory(movements,cash){
   const now=new Date();
@@ -181,23 +95,30 @@ function spendingHistory(movements,cash){
     <p>Promedio registrado en los últimos ${months} meses cerrados. Tu mayor gasto fue en ${safeText(category)} · ${cash(amount/months)} por mes.</p></section>`;
 }
 
+const shortDay=iso=>parseLocalDate(iso).toLocaleDateString("es-AR",{day:"numeric",month:"short"});
+
 function payCard(f,cash,full){
-  const day=iso=>parseLocalDate(iso).toLocaleDateString("es-AR",{day:"numeric",month:"short"});
-  if(!f||f.pending)return full?`<section class="fd-box outlook"><h2>Hasta el próximo cobro</h2>
-    <p>${f?.noPlan?"Registrá el sueldo de este mes cuando lo cobres.":f?.pending?"Confirmá si ya cobraste el sueldo de este mes.":"Indicá tu día de cobro para calcular cuánto te alcanza."}</p>
-    <button data-action="${f?.noPlan?"open-income":f?.pending?"fixed-open":"plan-start"}">${f?.noPlan?"Registrar ingreso":f?.pending?"Revisar cobro":"Configurar mi plan"} →</button></section>`:"";
-  const headline=f.short?`El ${day(f.short)} podría faltarte plata`:f.pace?`A este ritmo llegás al ${day(f.target)}`:`Cobro previsto el ${day(f.target)}`;
-  const advice=f.gap?`Te faltan ${cash(Math.ceil(f.gap))} para cubrir lo reservado, incluso sin gastos extra.`:
-    f.short?`Bajá unos ${cash(f.cut)} por día para llegar al ${day(f.target)}.`:
-    `Margen hasta el cobro: ${cash(f.cap)} por día.`;
-  if(!full)return `<button class="fd-invite" style="display:grid;text-align:left;justify-content:start;gap:5px" data-nav="month"><strong>${headline}</strong><span>${advice} →</span></button>`;
+  if(!f.target)return full?`<section class="fd-box outlook"><h2>Hasta el próximo cobro</h2>
+    <p>${f.pending?"¿Ya cobraste este mes?":"Indicá cuándo cobrás para calcular tu margen."}</p>
+    <button data-action="${f.noPlan?"open-income":f.pending?"fixed-open":"plan-start"}">${f.noPlan?"Registrar ingreso":f.pending?"Revisar cobro":"Configurar mi plan"} →</button></section>`:"";
+  const day=shortDay(f.target);
+  const title=f.review?"Falta revisar un pago":f.gap?"Te faltan "+cash(Math.ceil(f.gap)):"Hasta el "+day+" · "+cash(f.cap)+" por día";
+  const advice=f.review?"Revisá tus gastos fijos para calcular el margen.":f.gap?"Para cubrir los pagos antes del "+day+".":
+    f.short?"A este ritmo podría faltarte plata el "+shortDay(f.short)+". Bajá unos "+cash(f.cut)+" por día.":
+    f.limited?"Tu presupuesto mensual limita el gasto de hoy.":f.pace?"A este ritmo llegás al "+day+".":"";
+  if(!full)return `<button class="fd-invite" style="display:grid;text-align:left;justify-content:start;gap:5px" data-nav="month">${advice} →</button>`;
   return `<section class="fd-box outlook" id="payday"><h2>Hasta el próximo cobro</h2>
-    <strong>${headline}</strong><p>${advice}</p>
+    <strong>${title}</strong>${advice?"<p>"+advice+"</p>":""}
+    ${f.review?'<button data-action="fixed-open">Revisar pagos →</button>':""}
     <details><summary>Cómo se calcula</summary>
-    <p>${f.inferred?"Cobro estimado por los últimos tres sueldos":"Cobro según tu plan"} · ${day(f.target)}</p>
-    <p>Pagos pendientes hasta entonces · ${cash(f.scheduled)}</p>
-    <p>${f.pace?"Gasto variable diario de los últimos "+f.windowDays+" días · "+cash(f.pace):"Todavía faltan gastos registrados para estimar el ritmo."}</p>
-    ${f.pace?`<p>Saldo libre estimado antes de cobrar · ${cash(f.balance)}</p>`:""}
+    <p>Saldo registrado · ${cash(f.recorded)}</p>
+    ${f.reserve?"<p>Ahorro reservado · "+cash(f.reserve)+"</p>":""}
+    <p>Pagos antes del ${day} · ${cash(f.scheduled)}</p>
+    ${f.items.map(x=>`<div class="fd-row" style="font-size:.87rem;overflow-wrap:anywhere"><span>${safeText(x.label)}${x.date?" · "+shortDay(x.date):""}</span><b>${cash(x.amount)}</b></div>`).join("")}
+    ${f.review?"":`<p>${cash(f.free)} para ${f.span} ${f.span===1?"día":"días"}, contando hoy.</p>`}
+    ${f.limited&&!f.review?"<p>Tope diario por presupuesto · "+cash(f.cap)+"</p>":""}
+    ${f.inferred?"<p>Fecha estimada por los últimos tres sueldos.</p>":""}
+    ${f.pace&&!f.review?"<p>Gasto diario observado · "+cash(f.pace)+"</p>":""}
     <button data-action="plan-start">Revisar mi plan →</button></details></section>`;
 }
 
@@ -206,17 +127,28 @@ export const Dashboard = ({ state, extraReserve=0, highlight="" }) => {
   const p = getPrediction(movements, settings);
   const cash = n => money(n, settings.currency);
   const month = new Date().toLocaleDateString("es-AR", {month:"long", year:"numeric"});
-  const reserve = settings.monthPlan?.currency === settings.currency
-    ? (settings.salaryPlan?.income || 0) * (settings.monthPlan.rate || 0) / 10000 : 0;
-  const deposits=Object.entries(settings.pilotDeposits||{}).reduce((sum,[id,n])=>id.startsWith(settings.currency+"-")&&Number.isSafeInteger(n)&&n>0?sum+n:sum,0);
-  const available = m.balance - reserve - Math.max(extraReserve,deposits/100);
-  const forecast=untilPayday(movements,settings,available);
-  if(!state.showReport&&forecast?.target&&!/fixed-open|data-action="push"/.test(highlight)){
-    if(forecast.short||(!highlight&&forecast.pace))highlight=payCard(forecast,cash,false);
+  const forecast=p.margin||cashWindow(movements,settings,m,new Date(),extraReserve);
+  const daily=forecast.cap;
+  const activePay=p.planRows.find(e=>e.type==="income"&&!e.done);
+  const action=activePay&&!activePay.possible?"salary-paid":"fixed-open";
+  if(!state.showReport){
+    if(state.checkSalary&&activePay&&!activePay.possible){
+      highlight=`<strong>¿Ya cobraste este sueldo?</strong><div class="fd-pair"><button data-action="salary-paid">Sí, ya cobré</button><button data-action="salary-later">Todavía no</button></div>`;
+    }else if(forecast.pending||forecast.review){
+      const check=forecast.review||activePay?.possible;
+      const task=check?"fixed-open":forecast.noPlan?"open-income":action;
+      const note=forecast.unknown?.length?"¿Qué vence antes de cobrar?":check?"¿Ya registraste este pago?":forecast.noPlan?"Registrar mi sueldo":"¿Ya cobraste? · Confirmar sueldo";
+      highlight=`<button data-action="${task}" class="fd-invite">${note} →</button>`;
+    }else if(forecast.target&&!/fixed-open|data-action="push"/.test(highlight)&&(forecast.short||(!highlight&&forecast.pace)))highlight=payCard(forecast,cash,false);
   }
-  const limit = m.budget ? Math.min(available, m.budget - m.spentMonth) : available;
-  const daily = Math.min(forecast?.cap??Infinity,Math.max(0, Math.floor((limit-p.recurringPendingTotal)/(p.remainingDays+1))));
-  const closing = m.balance + (p.monthlyIncome-m.monthlyIncome) - (p.projected-p.accumulated);
+  const amount=forecast.review||forecast.pending?forecast.recorded:forecast.free;
+  const period=forecast.target?"hasta el "+shortDay(forecast.target):"hasta fin de mes";
+  const unknown=forecast.review||forecast.pending;
+  const label=unknown?"Saldo registrado":amount<0?"Faltante "+period:"Disponible "+period;
+  const tag=forecast.limited?"Tope de hoy · Presupuesto":"Para gastar hoy";
+  const today=toISODate(new Date());
+  const previousBalance=movements.filter(x=>x.date.slice(0,7)<today.slice(0,7)).reduce((n,x)=>n+(x.type==="income"?1:-1)*x.amount,0);
+  const closing=previousBalance+p.projectedSavings;
   const used = m.budget ? Math.round(m.spentMonth / m.budget * 100) : 0;
   const categories = expensesByCategory(movements).map(item => ({
     ...item, name: String(item.name).replaceAll("&","&amp;").replaceAll("<","&lt;")
@@ -229,9 +161,10 @@ export const Dashboard = ({ state, extraReserve=0, highlight="" }) => {
     return `<div class="overview fd-home">
       <section class="balance fd-total">
         <svg viewBox="0 0 380 186" preserveAspectRatio="none" aria-hidden="true" class="fd-waves">${waves}</svg>
-        <div class="fd-row"><span>Saldo total</span><button data-nav="month" aria-label="Ver mi mes">${month.split(" ")[0]} ›</button></div>
-        <h1 style="--digits:${cash(m.balance).length}">${cash(m.balance)}</h1>
-        <div class="fd-row" style="border-top:1px solid #ffffff38;padding-top:13px;gap:8px;flex-wrap:wrap"><span>Para gastar hoy</span><strong style="color:#d2ffad;font-size:1.2rem;letter-spacing:-.03em">${cash(daily)}</strong></div>
+        <div class="fd-row"><span>${label}</span><button data-nav="month" aria-label="Ver mi mes">${month.split(" ")[0]} ›</button></div>
+        <h1 style="--digits:${cash(Math.abs(amount)).length}">${cash(unknown?amount:Math.abs(amount))}</h1>
+        <button data-action="${unknown?(forecast.noPlan?"open-income":"fixed-open"):forecast.target?"see-margin":"view-month"}" class="fd-row" style="border:0;border-radius:0;background:transparent;width:100%;color:white;border-top:1px solid #ffffff38;padding:13px 0 0;gap:8px;flex-wrap:wrap;text-align:left">
+          <span>${unknown?"Disponible por confirmar":tag}</span><strong style="color:#d2ffad;font-size:1.15rem;letter-spacing:-.03em">${unknown?"Revisar":cash(daily)} ›</strong></button>
       </section>
       <div class="fd-shortcuts">
         ${quick('data-action="open-income"',"arrowDown","Ingreso")}
@@ -259,7 +192,7 @@ export const Dashboard = ({ state, extraReserve=0, highlight="" }) => {
         ${m.budget ? `
           <div class="fd-row"><b>${used}% usado</b><span>de ${cash(m.budget)}</span></div>
           <progress aria-label="Presupuesto usado" value="${Math.min(100,used)}" max="100"></progress>
-          ${p.remainingDays ? `<div class="fd-pair">${stat("Para gastar hoy",daily)}${stat("Reservado",p.recurringPendingTotal)}</div>
+          ${p.remainingDays ? `<div class="fd-pair">${unknown?"<span>Margen por confirmar</span>":stat("Para gastar hoy",daily)}${stat("Reservado",p.recurringPendingTotal)}</div>
           ` : "<p>Hoy cierra el mes.</p>"}
         ` : `<p>Sin presupuesto.</p>`}
         <button data-nav="budget">${icon("target")} ${m.budget ? "Editar" : "Definir"} presupuesto</button>
@@ -283,7 +216,7 @@ export const Dashboard = ({ state, extraReserve=0, highlight="" }) => {
       </section>
       <section class="fd-box outlook">
         <div class="fd-row"><h2>Balance del mes</h2><button data-nav="history">Ver historial →</button></div>
-        <div class="fd-pair">${stat("Ingresos menos gastos",m.monthDifference)}${stat("Saldo total",m.balance)}</div>
+        <div class="fd-pair">${stat("Ingresos menos gastos",m.monthDifference)}${stat("Saldo registrado",forecast.recorded)}</div>
       </section>
     </div>`;
 };
