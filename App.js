@@ -70,6 +70,10 @@ export class App {
     this.bindInstallPrompt();
     navigator.serviceWorker?.addEventListener("controllerchange",()=>this.syncPulse());
     navigator.serviceWorker?.addEventListener("message",e=>{
+      if(["radar","month","movements","dashboard"].includes(e.data?.fdView)){
+        if(!this.ui.showAuth&&!this.ui.modal&&!this.ui.guide)this.navigate(e.data.fdView);
+        return;
+      }
       if(e.data!=="fd-plan"||this.ui.showAuth||this.ui.modal||this.ui.guide)return;
       this.ui.view="dashboard";
       history.pushState({view:"dashboard"},"","#dashboard");
@@ -348,20 +352,22 @@ export class App {
       const reg=await navigator.serviceWorker.getRegistration();
       const sub=await reg?.pushManager?.getSubscription();
       if(!sub){localStorage.removeItem("fd-device");return;}
+      let fd_keys;
       if(on){
         const modern=await new Promise(resolve=>{
           const ch=new MessageChannel();
-          ch.port1.onmessage=e=>resolve(e.data==="pulse-ready");
-          reg.active?.postMessage("pulse-check",[ch.port2]);
+          ch.port1.onmessage=e=>resolve(e.data==="ready");
+          reg.active?.postMessage("fd-v24",[ch.port2]);
           setTimeout(()=>resolve(false),1800);
         });
-        if(!modern)throw Error();
+        if(!modern){reg.update().catch(()=>{});return;}
+        fd_keys=sub.toJSON().keys;
       }
       if(this.ui.cloudSession!==s)return;
       const url=new URL(CLOUD_CONFIG.supabaseUrl+"/rest/v1/fd_push_devices");
       url.searchParams.set("endpoint","eq."+sub.endpoint);
       url.searchParams.set("select","endpoint,pulse");
-      const r=await fetch(url,{method:"PATCH",headers:{apikey:CLOUD_CONFIG.supabaseAnonKey,Authorization:"Bearer "+s.access_token,"Content-Type":"application/json",Prefer:"return=representation"},body:JSON.stringify({pulse:on}),signal:AbortSignal.timeout(8000)});
+      const r=await fetch(url,{method:"PATCH",headers:{apikey:CLOUD_CONFIG.supabaseAnonKey,Authorization:"Bearer "+s.access_token,"Content-Type":"application/json",Prefer:"return=representation"},body:JSON.stringify({pulse:on,fd_keys:on?fd_keys:null}),signal:AbortSignal.timeout(8000)});
       if(!r.ok||!(await r.json()).length)throw Error();
       if(on)localStorage.removeItem(key);else localStorage.setItem(key,"1");
       if(manual)this.pushMessage=on?"Pulso activado":"Solo vencimientos";
@@ -377,9 +383,9 @@ export class App {
     const active=localStorage.getItem("fd-device")===this.ui.cloudSession.user.id && Notification.permission==="granted";
     return `<section class="card" style="padding:16px">
       <strong>Avisos de Fin de Mes</strong>
-      <p>Vencimientos y Pulso financiero · 9 h Argentina</p>
+      <p>Hasta 4 avisos por día · Vencimientos, promos y humor</p>
       <button class="ghost-btn wide" data-action="push" ${this.pushBusy?"disabled":""}>${this.pushBusy?"Un momento…":active?"Desactivar avisos":"Activar avisos"}</button>
-      ${active?`<button class="ghost-btn wide" data-action="pulse-toggle">${localStorage.getItem("fd-quiet-"+this.ui.cloudSession.user.id)?"Activar Pulso":"Desactivar solo Pulso"}</button>`:""}
+      ${active?`<button class="ghost-btn wide" data-action="pulse-toggle">${localStorage.getItem("fd-quiet-"+this.ui.cloudSession.user.id)?"Activar todos los avisos":"Solo vencimientos"}</button>`:""}
       ${this.pushMessage?`<p role="status">${this.pushMessage}</p>`:""}</section>`;
   }
 
