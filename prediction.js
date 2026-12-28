@@ -162,7 +162,7 @@ export function comparePurchase({movements, settings}, offer, reference = new Da
   const current = toISODate(reference).slice(0,7);
   const p = getPrediction(movements, settings, reference);
   const balance = totalByType(movements,"income") - totalByType(movements,"expense");
-  const remaining = balance - (p.projected - p.accumulated);
+  const remaining = balance - (offer.reserved || 0) - (p.projected - p.accumulated);
   const now = Math.round(100 * (p.budget ? Math.min(remaining,p.difference) : remaining));
   const pending = installments(settings, movements).filter(r=>!r.paid);
   const schedule = installments({plans:[{id:"preview",cents:financed,count,first,day}]}, []);
