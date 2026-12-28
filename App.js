@@ -1,3 +1,4 @@
+import * as payCalendar from "./prediction.js?v=15";
 import { Dashboard, smallPurchases } from "./Dashboard.js?v=15";
 import * as expenseUI from "./AddExpenseModal.js?v=15";
 import { AddIncomeModal } from "./AddIncomeModal.js?v=15";
@@ -187,7 +188,7 @@ export class App {
                     cloudReady: isCloudConfigured()
                   }
                 })
-              : `${this.renderCloudBar()}
+              : `${this.ui.paydayNotice&&!this.ui.guide?this.paydayNotice():""}${this.renderCloudBar()}
                 ${this.renderView(viewState)}`
           }
         </div>
@@ -1011,6 +1012,43 @@ export class App {
       <button class="ghost-btn" data-nav="cards">Mis tarjetas →</button></div>`;
   }
 
+  paydayFields(rule){
+    const checked=!!rule.lastBusinessDay;
+    const date=payCalendar.salaryDate({lastBusinessDay:true});
+    return `<fieldset style="border:0;padding:0;margin:0;min-width:0;display:grid;gap:12px">
+      <legend style="padding:0 0 12px;font-weight:650">¿Cuándo cobrás?</legend>
+      <label style="display:flex;gap:10px;align-items:center"><input type="checkbox" name="lastBusinessDay" style="min-height:21px;width:21px;height:21px;accent-color:#00664e" ${checked?"checked":""}>Último día hábil del mes</label>
+      <small data-estimated ${checked?"":"hidden"}>Este mes · ${formatDate(date)} (estimado)</small>
+      <label data-fixed-day style="display:${checked?"none":"grid"}">Día fijo del mes<input name="payday" type="number" min="1" max="31" inputmode="numeric" placeholder="Ej. 5" value="${Number(rule.day)||""}" ${checked?"disabled":"required"}></label>
+    </fieldset>`;
+  }
+
+  paydayNotice(){
+    const s=this.state.settings;
+    const salary=s.monthPlan?.currency===s.currency?s.monthPlan.entries.find(e=>e.type==="income"):null;
+    return `<section class="card" style="padding:18px;max-width:520px;width:100%;margin:auto">
+      <form class="form-stack" data-form="payday-update">
+        <span class="eyebrow">Nuevo · Fecha de cobro</span>
+        ${this.paydayFields(salary||s.paySchedule||{})}
+        <button class="primary-btn" type="submit">Guardar fecha</button>
+        <button class="ghost-btn" type="button" data-action="payday-dismiss">${salary?"Mantener mi fecha":"Ahora no"}</button>
+      </form></section>`;
+  }
+
+  savePayday(form){
+    const s=this.state.settings;
+    const lastBusinessDay=form.elements.lastBusinessDay.checked;
+    const day=Number(form.elements.payday.value)||31;
+    if(!lastBusinessDay&&(!Number.isInteger(day)||day<1||day>31))return;
+    const paySchedule={day,lastBusinessDay};
+    const patch={paySchedule,paydayReviewed:true};
+    if(s.monthPlan?.currency===s.currency){
+      patch.monthPlan={...s.monthPlan,entries:s.monthPlan.entries.map(e=>e.type==="income"?{...e,...paySchedule}:e)};
+    }
+    this.ui.paydayNotice=false;
+    this.updateSettings(patch,"Fecha de cobro guardada");
+  }
+
   planStart() {
     const {settings,movements}=this.state;
     const plan=settings.monthPlan?.currency===settings.currency?settings.monthPlan:null;
@@ -1019,8 +1057,10 @@ export class App {
     const recent=movements.filter(m=>m.type==="income" && /sueldo|salario/i.test(m.description)).sort((a,b)=>b.date.localeCompare(a.date))[0];
     const items=plan?.entries.filter(e=>e.type==="expense").map(e=>({...e})) || [];
     if(!plan && old.fixed) items.push({label:"Otros fijos",key:"previous",cents:old.fixed,day:0,type:"expense"});
+    this.ui.paydayNotice=false;
     this.ui.guide={step:1,income:salary?.cents??old.income??Math.round((recent?.amount||0)*100),
-      day:salary?.day||Number(recent?.date.slice(-2))||1,items,rate:plan?.rate||0};
+      lastBusinessDay:salary?.lastBusinessDay??settings.paySchedule?.lastBusinessDay??false,
+      day:salary?.day||settings.paySchedule?.day||Number(recent?.date.slice(-2))||1,items,rate:plan?.rate||0};
     this.render();
   }
 
@@ -1039,7 +1079,7 @@ export class App {
       ${d.step===1?`<h2>¿Cuánto cobrás?</h2>
         <p style="margin:0;color:var(--muted)">Con estos datos calculamos cuánto te queda cada mes.</p>
         <label>Sueldo neto mensual${field("income",d.income)}</label>
-        <label>Día de cobro<input name="payday" required type="number" min="1" max="31" inputmode="numeric" value="${d.day}"></label>`:
+        ${this.paydayFields(d)}`:
         d.step===2?`<h2>¿Qué pagás todos los meses?</h2>
         <div class="chip-row" style="flex-wrap:wrap;overflow:visible">${tags.map((label,i)=>{
           const on=d.items.some(x=>x.label===label);
@@ -1059,7 +1099,7 @@ export class App {
 
   planRead(form){
     const d=this.ui.guide, data=new FormData(form);
-    if(d.step===1){ d.income=Math.round(Number(data.get("income"))*100); d.day=Number(data.get("payday")); }
+    if(d.step===1){ d.income=Math.round(Number(data.get("income"))*100); d.lastBusinessDay=data.has("lastBusinessDay"); d.day=Number(form.elements.payday.value)||31; }
     if(d.step===2) d.items.forEach((e,i)=>{e.cents=Math.round(Number(data.get("sum"+i))*100);e.day=Number(data.get("day"+i));});
     if(d.step===3) d.rate=Number(data.get("rate"));
   }
@@ -1070,13 +1110,13 @@ export class App {
     if(d.step<3){d.step++;window.scrollTo(0,0);this.render();return;}
     const {settings}=this.state;
     const expenses=d.items.filter(i=>i.cents>0);
-    const entries=d.income?[{key:"income",type:"income",label:"Sueldo",day:d.day,cents:d.income},...expenses]:expenses;
+    const entries=d.income?[{key:"income",type:"income",label:"Sueldo",day:d.day,lastBusinessDay:d.lastBusinessDay,cents:d.income},...expenses]:expenses;
     const fixed=expenses.reduce((v,e)=>v+e.cents,0);
     const links=settings.monthPlan?.links||{};
     this.ui.guide=null;
     this.ui.view="dashboard";
     history.replaceState({view:"dashboard"},"","#dashboard");
-    this.updateSettings({monthPlan:{entries,rate:d.rate,currency:settings.currency,links},
+    this.updateSettings({paydayReviewed:true,paySchedule:d.income?{day:d.day,lastBusinessDay:d.lastBusinessDay}:settings.paySchedule,monthPlan:{entries,rate:d.rate,currency:settings.currency,links},
       salaryPlan:{currency:settings.currency,income:d.income,fixed},guideSkipped:true},"Plan mensual guardado");
     window.scrollTo(0,0);
   }
@@ -1198,6 +1238,7 @@ export class App {
     if (this.ui.view === "history") return MonthlyHistoryPanel({ state: viewState });
     if (this.ui.view === "settings") return `<div class="fd-profile">
       <button data-action="plan-start">${icon("target")} Mi plan mensual</button>
+      <button data-action="payday-edit">${icon("repeat")} Fecha de cobro</button>
       <button data-action="toggle-theme">${icon(this.state.settings.theme==="dark"?"sun":"moon")} Tema ${this.state.settings.theme==="dark"?"claro":"oscuro"}</button>
       <button data-action="open-calculator">${icon("calculator")} Calculadora</button></div>
       <details class="fd-prefs"><summary>Configuración y datos</summary>${SettingsPanel({state:viewState})}</details>`;
@@ -1311,8 +1352,10 @@ export class App {
       "fixed-skip":()=>this.fixedChoice(false),
       "show-all":()=>{this.ui.filters={...this.ui.filters,period:"all",category:"",paymentMethod:""};this.navigate("movements");},
       "fixed-open":()=>{this.navigate("month");const d=this.root.querySelector("#monthly-pending");if(d){this.root.querySelector(".toast")?.remove();d.open=true;d.scrollIntoView({block:"center"});}},
+      "payday-dismiss":()=>{this.ui.paydayNotice=false;this.updateSettings({paydayReviewed:true},"Listo");},
+      "payday-edit":()=>{this.ui.paydayNotice=true;this.render();window.scrollTo(0,0);},
       "plan-start":()=>this.planStart(),
-      "plan-skip":()=>{this.ui.guide=null;this.updateSettings({guideSkipped:true});},
+      "plan-skip":()=>{this.ui.guide=null;this.updateSettings({guideSkipped:true,paydayReviewed:true});},
       "plan-prev":()=>{this.planRead(button.form);this.ui.guide.step--;this.render();},
       "plan-rate":()=>{this.ui.guide.rate=Number(button.dataset.rate);this.render();},
       "plan-confirm":()=>this.planConfirm(button),
@@ -1369,6 +1412,7 @@ export class App {
     event.preventDefault();
     const form = event.target;
     const type = form.dataset.form;
+    if(type==="payday-update")return this.savePayday(form);
     if(type==="plan-guide") return this.planNext(form);
     if(type==="salary"){
       const cents=k=>Math.round(Number(form.elements[k].value)*100);
@@ -1397,6 +1441,14 @@ export class App {
   }
 
   handleChange(event) {
+    if(event.target.name==="lastBusinessDay"){
+      const {form,checked}=event.target;
+      form.elements.payday.disabled=checked;
+      form.elements.payday.required=!checked;
+      form.querySelector("[data-fixed-day]").style.display=checked?"none":"grid";
+      form.querySelector("[data-estimated]").hidden=!checked;
+      return;
+    }
     if(event.target.id==="radar-method"){
       this.ui.radarDraft={amount:this.root.querySelector("#radar-amount").value,method:event.target.value};
       this.state.settings.pilotMethod=event.target.value;
@@ -1496,6 +1548,7 @@ export class App {
     this.ui.guide=null;
     this.syncPulse();
     const {settings,movements}=this.state;
+    this.ui.paydayNotice=!settings.paydayReviewed&&!!(settings.monthPlan||settings.guideSkipped||settings.salaryPlan||settings.plans?.length||movements.length);
     if(!settings.monthPlan&&!settings.guideSkipped&&!settings.salaryPlan&&!settings.plans?.length&&!movements.length&&this.ui.view==="dashboard") return this.planStart();
     this.render();
   }
