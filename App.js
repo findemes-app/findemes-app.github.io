@@ -21,7 +21,7 @@ import {
   cloudSignUp,
   fetchRemoteState,
   isCloudConfigured,
-  loadCloudSession,
+  loadCloudSession, saveCloudSession, renewSession,
   saveRemoteState
 } from "./cloud.js?v=15";
 
@@ -48,9 +48,9 @@ export class App {
 
   start() {
     this.bindInstallPrompt();
-    let currentMonth=todayISO().slice(0,7);
+    let currentMonth=todayISO();
     const roll=()=>{
-      const next=todayISO().slice(0,7);
+      const next=todayISO();
       if(next!==currentMonth && !this.ui.modal && !this.ui.guide && this.ui.view==="dashboard"){
         currentMonth=next; this.render();
       }
@@ -58,7 +58,8 @@ export class App {
     window.addEventListener("focus",roll);
     window.setInterval(roll,60000);
     window.addEventListener("popstate", () => this.applyHistoryState());
-    loadCloudSession();
+    const token=loadCloudSession();
+    if(token) this.restoreCloudSession(token);
     document.title="FindeMes 2.0";
     this.render();
     this.root.addEventListener("click", (event) => this.handleClick(event));
@@ -97,22 +98,19 @@ export class App {
     this.render();
   }
 
-  async restoreCloudSession() {
-    if (!this.ui.cloudSession || !isCloudConfigured()) return;
+  async restoreCloudSession(token) {
+    this.ui.cloudSync="syncing";
     try {
-      this.ui.cloudSync = "syncing";
-      const remote = await fetchRemoteState(this.ui.cloudSession);
-      if (remote) {
-        this.state = normalizeState(remote);
-
-      } else {
-        await saveRemoteState(this.ui.cloudSession, this.state);
-      }
-      this.ui.showAuth = false;
-      this.ui.cloudSync = "synced";
-      this.render();
+      const session=await renewSession(token);
+      const remote=await fetchRemoteState(session);
+      this.state=normalizeState(remote);
+      this.ui.cloudSession=session;
+      this.ui.showAuth=false;
+      this.ui.cloudSync="synced";
+      this.offerPlan();
     } catch {
-      this.ui.cloudSync = "error";
+      this.ui.cloudSync="error";
+      this.toast("No se pudo recuperar la sesión. Volvé a entrar.");
       this.render();
     }
   }
@@ -147,7 +145,7 @@ export class App {
         <div class="content">
           ${
             this.ui.showAuth && !this.ui.localOnly
-              ? AuthPanel({
+              ? this.ui.cloudSync==="syncing" ? '<p role="status">Entrando…</p>' : AuthPanel({
                   auth: {
                     ...this.ui.auth,
                     cloudReady: isCloudConfigured()
@@ -162,6 +160,8 @@ export class App {
         ${this.ui.toast ? `<div class="toast">${this.ui.toast}</div>` : ""}
       </main>
     `;
+    this.root.querySelector(".auth-submit")?.insertAdjacentHTML("beforebegin",
+      '<label style="display:flex;align-items:center;gap:10px"><input type="checkbox" name="remember" style="width:20px;height:20px;min-height:0">Recordarme en este dispositivo</label>');
     if(this.ui.view==="radar" && this.ui.radarDraft && this.root.querySelector("#radar-amount")){
       const {amount,method}=this.ui.radarDraft;
       this.root.querySelector("#radar-amount").value=amount;
@@ -851,8 +851,9 @@ export class App {
     const free=p.monthlyIncome-p.accumulated-p.recurringPendingTotal-reserve;
     return `<section class="card" style="padding:16px">
       <div class="section-head"><strong>Plan del mes</strong><button class="ghost-btn small" data-action="plan-start">Editar</button></div>
-      <h2>${fmt(free)} libres previstos</h2>
+
       <details><summary style="padding:10px 0">${next.length?next.length+" por confirmar":"Todo confirmado"} · Ahorro ${fmt(reserve)}</summary>
+      <p>${fmt(free)} libres previstos</p>
       ${next.map(e=>`<div class="section-head" style="flex-wrap:wrap;padding:8px 0">
         <span>${String(e.label).replaceAll("&","&amp;").replaceAll("<","&lt;")} · ${fmt(e.amount)} ${e.day?" · "+formatDate(e.date):""}</span>
         <button class="ghost-btn small" data-action="plan-confirm" data-index="${rows.indexOf(e)}" data-month="${e.date.slice(0,7)}">${e.possible?"Vincular registro":e.type==="income"?"Ya cobré":"Ya pagué"}</button>
@@ -887,7 +888,7 @@ export class App {
     if (this.ui.view === "prediction") return PredictionPanel({ state: viewState });
     if (this.ui.view === "history") return MonthlyHistoryPanel({ state: viewState });
     if (this.ui.view === "settings") return '<button class="ghost-btn" data-action="plan-start">Mi plan mensual →</button>' + SettingsPanel({ state: viewState });
-    return this.planSummary()+Dashboard({state:viewState});
+    return Dashboard({state:viewState})+this.planSummary();
   }
 
   renderBottomNav() {
@@ -1183,12 +1184,14 @@ export class App {
 
         await saveRemoteState(session, this.state);
       }
+      const remembered=saveCloudSession(data.remember ? session : null);
       this.ui.cloudSession=session;
       this.ui.showAuth = false;
       this.ui.localOnly = false;
       this.ui.cloudSync = "synced";
       this.ui.toast = "";
       this.offerPlan();
+      if(!remembered) this.toast("No se pudo guardar el acceso en este dispositivo.");
     } catch (error) {
       this.ui.cloudSync = "error";
       this.toast(error.message || "No se pudo entrar");
@@ -1199,7 +1202,7 @@ export class App {
   signOut() {
     this.ui.guide=null;
     this.ui.weekAmount=undefined;
-    cloudSignOut();
+    cloudSignOut(this.ui.cloudSession);
     this.ui.radarDraft=null;
     this.ui.cloudSession = null;
     this.ui.cloudSync = "idle";
