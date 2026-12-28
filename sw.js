@@ -1,4 +1,4 @@
-const CACHE_NAME = "findemes-v21";
+const CACHE_NAME = "findemes-v22";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -65,9 +65,12 @@ self.addEventListener("fetch", event=>{
   })());
 });
 
+self.addEventListener("message",e=>{
+  if(e.data==="pulse-check")e.ports[0]?.postMessage("pulse-ready");
+});
 self.addEventListener("push",event=>{
   event.waitUntil(self.registration.showNotification("Fin de Mes",{
-    body:"Tenés un vencimiento cerca. Revisá tu plan mensual.",
+    body:"Tenés una novedad en tu resumen. Abrí Fin de Mes para verla.",
     tag:"fd-vencimientos",icon:"./icon-192.png"
   }));
 });
