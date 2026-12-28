@@ -25,6 +25,25 @@ import {
   saveRemoteState
 } from "./cloud.js?v=15";
 
+function weeklyPulse(data,today){
+  const groups=new Map(),totals=[0,0],counts=[0,0];
+  for(const m of data?.movements||[]){
+    if(m.type!=="expense"||m.recurring?.enabled||/^(plan-|cuota-)/.test(m.id)||!(m.amount>0))continue;
+    const age=(Date.parse(today)-Date.parse(m.date))/86400000;
+    if(!(age>=1&&age<=14))continue;
+    const i=age<=7?0:1;
+    totals[i]+=Number(m.amount);counts[i]++;
+    if(!i&&m.category)groups.set(m.category,(groups.get(m.category)||0)+Number(m.amount));
+  }
+  if(counts[0]<3)return null;
+  const change=Math.round((totals[0]/totals[1]-1)*100);
+  if(counts[1]>=3&&totals[1]>0&&Math.abs(change)>=20)
+    return "En los últimos 7 días completos registraste "+Math.abs(change)+"% "+(change>0?"más":"menos")+" en gastos puntuales que en los 7 anteriores.";
+  const top=[...groups].sort((a,b)=>b[1]-a[1])[0];
+  if(top&&top[1]>=totals[0]*0.4)return top[0]+" representó el "+Math.round(top[1]/totals[0]*100)+"% de tus gastos puntuales en los últimos 7 días completos.";
+  return null;
+}
+
 export class App {
   constructor(root) {
     this.root = root;
@@ -48,12 +67,13 @@ export class App {
 
   start() {
     this.bindInstallPrompt();
+    navigator.serviceWorker?.addEventListener("controllerchange",()=>this.syncPulse());
     navigator.serviceWorker?.addEventListener("message",e=>{
       if(e.data!=="fd-plan"||this.ui.showAuth||this.ui.modal||this.ui.guide)return;
       this.ui.view="dashboard";
       history.pushState({view:"dashboard"},"","#dashboard");
       this.render();
-      const d=this.root.querySelector("#monthly-pending");
+      if(this.root.querySelector("[data-pulse-card]")){window.scrollTo(0,0);return;}const d=this.root.querySelector("#monthly-pending");
       if(d){d.open=true;d.scrollIntoView({block:"center"});}
     });
     let currentMonth=todayISO();
@@ -206,14 +226,61 @@ export class App {
     `;
   }
 
+  pulseCard(){
+    const s=this.ui.cloudSession;
+    if(s&&"PushManager" in window&&"Notification" in window&&"serviceWorker" in navigator&&
+      Notification.permission!=="denied"&&localStorage.getItem("fd-device")!==s.user.id&&!localStorage.getItem("fd-skip-"+s.user.id)){
+      return `<section class="card" style="padding:16px"><strong>¿Te avisamos de vencimientos y cambios en tus gastos?</strong>
+      <div class="fd-pair"><button class="primary-btn" data-action="push" ${this.pushBusy?"disabled":""}>Activar avisos</button><button class="ghost-btn" data-action="skip-push">Ahora no</button></div>
+      ${this.pushMessage||""}</section>`;
+    }
+    const text=weeklyPulse(this.state,todayISO());
+    if(!text)return "";
+    const safe=text.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
+    return `<button data-pulse-card class="card" style="grid-column:1/-1;text-align:left;display:grid;gap:6px;padding:16px;overflow-wrap:anywhere;color:inherit" data-nav="movements"><strong>Pulso financiero →</strong><span>${safe}</span></button>`;
+  }
+
+  async syncPulse(manual=false){
+    const s=this.ui.cloudSession;
+    if(!s||localStorage.getItem("fd-device")!==s.user.id||!("Notification" in window)||Notification.permission!=="granted")return;
+    const key="fd-quiet-"+s.user.id;
+    const on=manual?!!localStorage.getItem(key):!localStorage.getItem(key);
+    try{
+      const reg=await navigator.serviceWorker.getRegistration();
+      const sub=await reg?.pushManager?.getSubscription();
+      if(!sub){localStorage.removeItem("fd-device");return;}
+      if(on){
+        const modern=await new Promise(resolve=>{
+          const ch=new MessageChannel();
+          ch.port1.onmessage=e=>resolve(e.data==="pulse-ready");
+          reg.active?.postMessage("pulse-check",[ch.port2]);
+          setTimeout(()=>resolve(false),1800);
+        });
+        if(!modern)throw Error();
+      }
+      if(this.ui.cloudSession!==s)return;
+      const url=new URL(CLOUD_CONFIG.supabaseUrl+"/rest/v1/fd_push_devices");
+      url.searchParams.set("endpoint","eq."+sub.endpoint);
+      url.searchParams.set("select","endpoint,pulse");
+      const r=await fetch(url,{method:"PATCH",headers:{apikey:CLOUD_CONFIG.supabaseAnonKey,Authorization:"Bearer "+s.access_token,"Content-Type":"application/json",Prefer:"return=representation"},body:JSON.stringify({pulse:on}),signal:AbortSignal.timeout(8000)});
+      if(!r.ok||!(await r.json()).length)throw Error();
+      if(on)localStorage.removeItem(key);else localStorage.setItem(key,"1");
+      if(manual)this.pushMessage=on?"Pulso activado":"Solo vencimientos";
+    }catch{
+      this.pushMessage="No se pudo actualizar Pulso. Volvé a abrir la app.";
+    }
+    if(manual&&this.ui.cloudSession===s)this.render();
+  }
+
   pushPanel(){
     const supported="PushManager" in window && "Notification" in window && "serviceWorker" in navigator;
     if(!supported) return '<p>Para recibir avisos, abrí la app instalada en un dispositivo compatible.</p>';
     const active=localStorage.getItem("fd-device")===this.ui.cloudSession.user.id && Notification.permission==="granted";
     return `<section class="card" style="padding:16px">
-      <strong>Vencimientos</strong>
-      <p>El día anterior y el mismo día · 9 h Argentina</p>
+      <strong>Avisos de Fin de Mes</strong>
+      <p>Vencimientos y Pulso financiero · 9 h Argentina</p>
       <button class="ghost-btn wide" data-action="push" ${this.pushBusy?"disabled":""}>${this.pushBusy?"Un momento…":active?"Desactivar avisos":"Activar avisos"}</button>
+      ${active?`<button class="ghost-btn wide" data-action="pulse-toggle">${localStorage.getItem("fd-quiet-"+this.ui.cloudSession.user.id)?"Activar Pulso":"Desactivar solo Pulso"}</button>`:""}
       ${this.pushMessage?`<p role="status">${this.pushMessage}</p>`:""}</section>`;
   }
 
@@ -244,6 +311,7 @@ export class App {
     let sub;
     try{
       if(active){
+        localStorage.setItem("fd-skip-"+s.user.id,"1");
         await this.stopPush(s);
         this.pushMessage="Avisos desactivados";
       }else{
@@ -262,7 +330,9 @@ export class App {
         await this.pushRecord(s,sub.endpoint,false);
         if(this.ui.cloudSession!==s)throw Error();
         localStorage.setItem("fd-device",s.user.id);
+        localStorage.removeItem("fd-skip-"+s.user.id);
         this.pushMessage="Avisos activados";
+        this.syncPulse();
         reg.showNotification("Fin de Mes",{body:"Listo, ya podés recibir avisos.",tag:"fd-test",icon:"./icon-192.png"}).catch(()=>{});
       }
     }catch{
@@ -1032,7 +1102,8 @@ export class App {
     if (this.ui.view === "prediction") return PredictionPanel({ state: viewState });
     if (this.ui.view === "history") return MonthlyHistoryPanel({ state: viewState });
     if (this.ui.view === "settings") return '<button class="ghost-btn" data-action="plan-start">Mi plan mensual →</button>' + SettingsPanel({ state: viewState });
-    return Dashboard({state:viewState})+this.fixedNotice()+this.planSummary();
+    const home=Dashboard({state:viewState});
+    return home.replace('<div class="tools-feed">',()=>this.pulseCard()+'<div class="tools-feed">')+this.fixedNotice()+this.planSummary();
   }
 
   renderBottomNav() {
@@ -1160,6 +1231,8 @@ export class App {
       "auth-mode": () => this.setAuthMode(button.dataset.mode),
       "use-local": () => this.useLocal(),
       "show-auth": () => this.showAuth(),
+      "pulse-toggle":()=>this.syncPulse(true),
+      "skip-push":()=>{localStorage.setItem("fd-skip-"+this.ui.cloudSession.user.id,"1");this.render();},
       "push":()=>this.togglePush(),
       "sign-out": () => this.signOut(),
       "sync-now": () => this.syncNow(),
@@ -1298,6 +1371,7 @@ export class App {
 
   offerPlan(){
     this.ui.guide=null;
+    this.syncPulse();
     const {settings,movements}=this.state;
     if(!settings.monthPlan&&!settings.guideSkipped&&!settings.salaryPlan&&!settings.plans?.length&&!movements.length&&this.ui.view==="dashboard") return this.planStart();
     this.render();
