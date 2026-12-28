@@ -1,3 +1,4 @@
+import * as payCalendar from "./prediction.js?v=15";
 import { icon } from "./icons.js?v=15";
 import { money, expensesByCategory, dailyExpenseEvolution } from "./calculations.js?v=15";
 import { getPrediction, monthlyPlan, installments } from "./prediction.js?v=15";
@@ -87,7 +88,11 @@ export function untilPayday(movements,settings,available,reference=new Date()){
     const payment=pay.possible||movements.find(m=>m.id===pay.id||m.id===settings.monthPlan?.links?.[pay.id]);
     const paid=payment&&payment.date<=today;
     if(!paid&&pay.date<=today)return {pending:true};
-    target=paid?toISODate(dateAt(1,pay.day)):pay.date;
+    target=paid?payCalendar.salaryDate(pay,reference,1):pay.date;
+  }else if(settings.paySchedule){
+    const paid=salaries.some(m=>m.date.startsWith(month));
+    target=payCalendar.salaryDate(settings.paySchedule,reference,paid?1:0);
+    if(target<=today)return {pending:true,noPlan:true};
   }else{
     const last=salaries.slice(0,3);
     if(last.length<3||last.some((m,i)=>index(last[0].date)-index(m.date)!==i))return null;
@@ -179,8 +184,8 @@ function spendingHistory(movements,cash){
 function payCard(f,cash,full){
   const day=iso=>parseLocalDate(iso).toLocaleDateString("es-AR",{day:"numeric",month:"short"});
   if(!f||f.pending)return full?`<section class="fd-box outlook"><h2>Hasta el próximo cobro</h2>
-    <p>${f?.pending?"Confirmá si ya cobraste el sueldo de este mes.":"Indicá tu día de cobro para calcular cuánto te alcanza."}</p>
-    <button data-action="${f?.pending?"fixed-open":"plan-start"}">${f?.pending?"Revisar cobro":"Configurar mi plan"} →</button></section>`:"";
+    <p>${f?.noPlan?"Registrá el sueldo de este mes cuando lo cobres.":f?.pending?"Confirmá si ya cobraste el sueldo de este mes.":"Indicá tu día de cobro para calcular cuánto te alcanza."}</p>
+    <button data-action="${f?.noPlan?"open-income":f?.pending?"fixed-open":"plan-start"}">${f?.noPlan?"Registrar ingreso":f?.pending?"Revisar cobro":"Configurar mi plan"} →</button></section>`:"";
   const headline=f.short?`El ${day(f.short)} podría faltarte plata`:f.pace?`A este ritmo llegás al ${day(f.target)}`:`Cobro previsto el ${day(f.target)}`;
   const advice=f.gap?`Te faltan ${cash(Math.ceil(f.gap))} para cubrir lo reservado, incluso sin gastos extra.`:
     f.short?`Bajá unos ${cash(f.cut)} por día para llegar al ${day(f.target)}.`:
