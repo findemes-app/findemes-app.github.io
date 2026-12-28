@@ -802,7 +802,7 @@ export class App {
           const on=d.items.some(x=>x.label===label);
           return `<button type="button" class="chip" aria-pressed="${on}" style="${on?"background:#075543;color:white":""}" data-action="plan-item" data-label="${label}">${on?"✓ ":"+ "}${label}</button>`;
         }).join("")}</div>
-        ${d.items.map((item,i)=>`<label>${escape(item.label)}<div style="display:grid;grid-template-columns:2fr 1fr;gap:8px">${field("sum"+i,item.cents).replace('min="0"','required min="0.01"')}<input name="day${i}" aria-label="Día opcional" placeholder="Día" type="number" inputmode="numeric" min="1" max="31" value="${item.day||""}"></div></label>`).join("")}
+        ${d.items.map((item,i)=>`<label>${escape(item.label)}${tags.includes(item.label)?"":`<button type="button" class="ghost-btn small" data-action="plan-item" data-label="${escape(item.label)}">Quitar</button>`}<div style="display:grid;grid-template-columns:2fr 1fr;gap:8px">${field("sum"+i,item.cents).replace('min="0"','required min="0.01"')}<input name="day${i}" aria-label="Día opcional" placeholder="Día" type="number" inputmode="numeric" min="1" max="31" value="${item.day||""}"></div></label>`).join("")}
         <small>Sin cuotas ni recurrentes ya cargados. Día opcional.</small>`:
         `<h2>¿Cuánto querés ahorrar?</h2>
         <div class="chip-row">${[0,5,10,20].map(n=>`<button type="button" class="chip" data-action="plan-rate" data-rate="${n}" style="${d.rate===n?"background:#075543;color:white":""}">${n?n+"%":"Por ahora nada"}</button>`).join("")}</div>
@@ -838,6 +838,72 @@ export class App {
     window.scrollTo(0,0);
   }
 
+  fixedCandidate(){
+    const {settings:s,movements}=this.state;
+    const plan=s.monthPlan;
+    if(plan && plan.currency!==s.currency || !plan && s.salaryPlan?.fixed) return;
+    const today=todayISO(), month=today.slice(0,7);
+    if(s.fixedSkip===month) return;
+    const index=date=>Number(date.slice(0,4))*12+Number(date.slice(5,7));
+    const norm=x=>String(x||"").trim().toLowerCase();
+    const blocked=new Set((plan?.entries||[]).map(e=>norm(e.label)));
+    const linked=new Set(Object.values(plan?.links||{}));
+    const groups=new Map();
+    for(const m of movements){
+      if(m.type!=="expense") continue;
+      const name=norm(m.description);
+      if(m.recurring?.enabled || linked.has(m.id) || /^(plan-|cuota-)/.test(m.id)){
+        blocked.add(name); continue;
+      }
+      const age=index(month)-index(m.date);
+      if(age<0||age>2||name.length<3||name.length>56||/[<>&"']/.test(name)||
+        name===norm(m.category)||/^(compra|pago|gasto|otros?|varios|cuota|supermercado|comida|nafta|uber|taxi|café|cafe|delivery|super)( |$)/.test(name)) continue;
+      if(!groups.has(name)) groups.set(name,[[],[],[]]);
+      groups.get(name)[age].push(m);
+    }
+    for(const [name,months] of groups){
+      const i=months[0].length?0:1;
+      if(blocked.has(name)||months[i].length!==1||months[i+1].length!==1) continue;
+      const a=months[i][0],b=months[i+1][0];
+      const day=Number(a.date.slice(-2)), prior=Number(b.date.slice(-2));
+      if(a.date>today||a.category!==b.category||Math.abs(day-prior)>3||
+        !(a.amount>0 && b.amount>0)||Math.abs(a.amount-b.amount)>b.amount*.15) continue;
+      return {label:a.description.trim(),day:day>=28?Math.max(day,prior):day,cents:Math.round(a.amount*100),paid:i===0?a.id:null};
+    }
+  }
+
+  fixedChoice(accept){
+    const item=this.fixedCandidate();
+    if(!item) return this.render();
+    const month=todayISO().slice(0,7);
+    if(!accept) return this.updateSettings({fixedSkip:month},"Lo dejamos para otro mes");
+    const s=this.state.settings;
+    const plan=structuredClone(s.monthPlan||{entries:[],currency:s.currency,rate:0,links:{}});
+    const key="auto-"+crypto.randomUUID();
+    const {label,day,cents,paid}=item;
+    plan.entries.push({label,day,cents,key,type:"expense"});
+    plan.links ||= {};
+    if(paid) plan.links["plan-"+month+"-"+key]=paid;
+    const fixed=plan.entries.reduce((v,e)=>v+(e.type==="expense"?e.cents:0),0);
+    this.updateSettings({monthPlan:plan,salaryPlan:{...s.salaryPlan,currency:s.currency,income:s.salaryPlan?.income||0,fixed}},"Agendado cada mes");
+  }
+
+  fixedNotice(){
+    const {settings,movements}=this.state;
+    const today=todayISO();
+    const due=getPrediction(movements,settings).planRows.filter(e=>e.day&&e.type==="expense"&&!e.done&&!e.possible&&e.date>=today&&Number(e.date.slice(-2))-Number(today.slice(-2))<=3).sort((a,b)=>a.date.localeCompare(b.date))[0];
+    const item=due||this.fixedCandidate();
+    if(!item) return "";
+    const label=String(item.label).replaceAll("&","&amp;").replaceAll("<","&lt;");
+    const amount=money(item.cents/100,settings.currency);
+    if(due) return `<button class="ghost-btn wide" data-action="fixed-open">${label} · ${amount} · ${due.date===today?"Hoy":formatDate(due.date)} →</button>`;
+    return `<section class="card" style="padding:16px;overflow-wrap:anywhere">
+      <strong>¿Agendamos ${label} cada mes?</strong>
+      <p>${amount} · Día ${item.day} estimado</p>
+      <div class="fd-pair"><button class="primary-btn" data-action="fixed-add">Sí, agendar</button>
+      <button class="ghost-btn" data-action="fixed-skip">Ahora no</button></div></section>`;
+  }
+
   planSummary(){
     const {settings,movements}=this.state;
     const plan=settings.monthPlan;
@@ -852,7 +918,7 @@ export class App {
     return `<section class="card" style="padding:16px">
       <div class="section-head"><strong>Plan del mes</strong><button class="ghost-btn small" data-action="plan-start">Editar</button></div>
 
-      <details><summary style="padding:10px 0">${next.length?next.length+" por confirmar":"Todo confirmado"} · Ahorro ${fmt(reserve)}</summary>
+      <details id="monthly-pending" style="padding-bottom:32px"><summary style="padding:10px 0">${next.length?next.length+" por confirmar":"Todo confirmado"} · Ahorro ${fmt(reserve)}</summary>
       <p>${fmt(free)} libres previstos</p>
       ${next.map(e=>`<div class="section-head" style="flex-wrap:wrap;padding:8px 0">
         <span>${String(e.label).replaceAll("&","&amp;").replaceAll("<","&lt;")} · ${fmt(e.amount)} ${e.day?" · "+formatDate(e.date):""}</span>
@@ -888,7 +954,7 @@ export class App {
     if (this.ui.view === "prediction") return PredictionPanel({ state: viewState });
     if (this.ui.view === "history") return MonthlyHistoryPanel({ state: viewState });
     if (this.ui.view === "settings") return '<button class="ghost-btn" data-action="plan-start">Mi plan mensual →</button>' + SettingsPanel({ state: viewState });
-    return Dashboard({state:viewState})+this.planSummary();
+    return Dashboard({state:viewState})+this.fixedNotice()+this.planSummary();
   }
 
   renderBottomNav() {
@@ -985,6 +1051,9 @@ export class App {
 
     if (["pay-card","settle-card","remove-card","remove-plan","undo-card"].includes(action)) return this.cardAction(action,Number(button.dataset.index));
     const actions = {
+      "fixed-add":()=>this.fixedChoice(true),
+      "fixed-skip":()=>this.fixedChoice(false),
+      "fixed-open":()=>{const d=this.root.querySelector("#monthly-pending");if(d){this.root.querySelector(".toast")?.remove();d.open=true;d.scrollIntoView({block:"center"});}},
       "plan-start":()=>this.planStart(),
       "plan-skip":()=>{this.ui.guide=null;this.updateSettings({guideSkipped:true});},
       "plan-prev":()=>{this.planRead(button.form);this.ui.guide.step--;this.render();},
@@ -1452,7 +1521,7 @@ export class App {
     window.clearTimeout(this.toastTimer);
     this.toastTimer = window.setTimeout(() => {
       this.ui.toast = "";
-      this.render();
+      if(this.ui.view==="dashboard" && !this.ui.showAuth) this.root.querySelector(".toast")?.remove(); else this.render();
     }, 2200);
   }
 
