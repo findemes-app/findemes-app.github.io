@@ -1,7 +1,7 @@
 import { Dashboard, smallPurchases } from "./Dashboard.js?v=15";
 import * as expenseUI from "./AddExpenseModal.js?v=15";
 import { AddIncomeModal } from "./AddIncomeModal.js?v=15";
-import { MovementsList } from "./MovementsList.js?v=15";
+import * as historyUI from "./MovementsList.js?v=15";
 import { BudgetPanel } from "./BudgetPanel.js?v=15";
 import { PredictionPanel } from "./PredictionPanel.js?v=15";
 import { SettingsPanel } from "./SettingsPanel.js?v=15";
@@ -1186,7 +1186,7 @@ export class App {
     if(this.ui.view==="radar") return this.radarPanel();
     if (this.ui.view === "simulate") return this.purchasePanel();
     if (this.ui.view === "cards") return this.cardsPanel();
-    if (this.ui.view === "movements") return MovementsList({ state: viewState });
+    if (this.ui.view === "movements") return historyUI.MovementsList({ state: viewState });
     if (this.ui.view === "budget") return BudgetPanel({ state: viewState });
     if (this.ui.view === "prediction") return PredictionPanel({ state: viewState });
     if (this.ui.view === "history") return MonthlyHistoryPanel({ state: viewState });
@@ -1314,6 +1314,7 @@ export class App {
         if(history.state?.view==="directory" && this.ui.radarDraft) history.back();
         else this.navigate("radar");
       },
+      "import-statement":()=>this.startImport(),
       "open-expense": () => this.openModal("expense"),
       "open-income": () => this.openModal("income"),
       "open-calculator": () => this.openModal("calculator"),
@@ -1554,6 +1555,26 @@ export class App {
     this.ui.editingId = modal ? this.ui.editingId : null;
     if (modal) history.pushState({ view: this.ui.view, modal }, "", `#${this.ui.view}`);
     this.render();
+  }
+
+  startImport(){
+    const original=this.state,session=this.ui.cloudSession;
+    const current=()=>this.state===original&&this.ui.cloudSession===session&&!this.ui.showAuth;
+    historyUI.importStatement(original,async rows=>{
+      if(!current()||!rows.length||this.ui.saving)throw Error();
+      const time=new Date().toISOString();
+      const added=rows.map(m=>({...m,id:crypto.randomUUID(),recurring:{enabled:false},createdAt:time,updatedAt:time}));
+      const paymentMethods=[...new Set([...original.settings.paymentMethods,...rows.map(m=>m.paymentMethod)])];
+      const next={...original,settings:{...original.settings,paymentMethods},movements:[...added,...original.movements]};
+      if(session)await saveRemoteState(session,next);
+      else if(!saveState(next).ok)throw Error();
+      if(!current())return;
+      this.state=next;
+      if(session)this.ui.cloudSync="synced";
+      this.ui.filters={...this.ui.filters,period:"all",category:"",paymentMethod:""};
+      this.toast(added.length+" movimientos importados");
+      this.render();
+    });
   }
 
   async saveMovement(form, type) {
