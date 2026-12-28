@@ -1860,3 +1860,23 @@ summary{cursor:pointer}
 .fd-app .fd-profile button,.fd-app .fd-feature,.fd-app .fd-prefs{min-width:0}
 .fd-app .fd-report .plan{grid-column:1/-1}
 @media(max-width:360px){.fd-app .movement-main .movement-icon{display:none}.fd-total .fd-pair>div+div{padding-left:9px}.fd-add .icon{width:46px;height:46px;padding:11px}}
+
+/* Bordes discretos y navegación plana */
+.fd-app {--radius:9px}
+.fd-app .fd-total{border-radius:13px;box-shadow:none}
+.fd-app .fd-total .fd-row button{border-radius:6px;border:0;background:#ffffff12}
+.fd-app .fd-shortcuts i,.fd-app .icon-btn,.fd-app .fd-line i,.fd-app .movement-icon{border-radius:8px}
+.fd-app .icon-btn{background:transparent;box-shadow:none}
+.fd-app .fd-shortcuts i{border:0;background:var(--surface-soft)}
+.fd-app .fd-line i,.fd-app .movement-main .movement-icon{background:transparent;width:23px;border:0}
+.fd-app .fd-feature{border-radius:8px;border-left:3px solid var(--primary);padding:15px 16px}
+.fd-app :is(.card,.fd-box,.fd-profile,.fd-prefs,.modal-card,.movement,.fd-first,.cloud-bar,.toast,.empty,.segmented,.switch-row){border-radius:10px}
+.fd-app :is(input:not([type=checkbox]),textarea,select,.primary-btn,.ghost-btn,.fab-inline,.chip,.segmented button,.fd-feature button){border-radius:7px!important}
+.fd-app .fd-feature :is(.card,.fd-box){border-radius:0}
+.fd-app :is(.overview,.card) [style*="border-radius:18px"],.fd-app #radar-results article{border-radius:9px!important}
+.fd-app .fd-dock,:root[data-theme=dark] .fd-app .fd-dock{width:100%;max-width:840px;bottom:0;border:0;border-top:1px solid var(--line);border-radius:0;padding:6px 5px calc(8px + env(safe-area-inset-bottom));box-shadow:none}
+.fd-app .fd-dock button{border-radius:0}
+.fd-app .fd-dock .fd-add .icon{border-color:var(--surface);box-shadow:none}
+.fd-app .fd-brand svg rect{rx:8px}
+.fd-app .fd-latest .fd-line{border-radius:0}
+.fd-app .fd-prefs summary,.fd-app .fd-profile button{border-radius:0}
