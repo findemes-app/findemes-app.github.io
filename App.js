@@ -1,4 +1,4 @@
-import { Dashboard } from "./Dashboard.js?v=15";
+import { Dashboard, smallPurchases } from "./Dashboard.js?v=15";
 import { AddExpenseModal } from "./AddExpenseModal.js?v=15";
 import { AddIncomeModal } from "./AddIncomeModal.js?v=15";
 import { MovementsList } from "./MovementsList.js?v=15";
@@ -224,6 +224,88 @@ export class App {
       </section>
       ${connected?this.pushPanel():""}
     `;
+  }
+
+  savingsPilot(){
+    const {settings:s,movements:all}=this.state;
+    const today=todayISO(),month=today.slice(0,7),currency=s.currency;
+    const key=currency+"-"+today;
+    const entries=Object.entries(s.pilotDeposits||{}).filter(([id,n])=>/^[A-Z]{3}$/.test(currency)&&id.startsWith(currency+"-")&&/^\d{4}-\d{2}-\d{2}$/.test(id.slice(currency.length+1))&&Number.isSafeInteger(n)&&n>0).sort(([a],[b])=>b.localeCompare(a));
+    const total=entries.reduce((v,[,n])=>v+n,0);
+    const current=entries.reduce((v,[id,n])=>id.startsWith(currency+"-"+month)?v+n:v,0);
+    const target=s.monthPlan?.currency===currency?Math.round((s.salaryPlan?.income||0)*(s.monthPlan.rate||0)/100):0;
+    const reserved=(total+target)/100;
+    const p=getPrediction(all,s),m=getDashboardMetrics(all,s);
+    const future=all.reduce((v,x)=>v+(x.type==="income"&&x.date>today?x.amount:0),0);
+    const next=new Date();next.setDate(1);next.setMonth(next.getMonth()+1);
+    const nextPlan=getPrediction(all,s,next).planRows;
+    const payday=nextPlan.find(e=>e.type==="income"&&e.day)?.date;
+    let bridge=0;
+    if(payday){
+      bridge=nextPlan.filter(e=>e.type==="expense"&&!e.done&&!e.possible&&e.date<payday).reduce((v,e)=>v+e.amount,0);
+      bridge+=installments(s,all).filter(e=>!e.paid&&e.date.slice(0,7)>month&&e.date<payday).reduce((v,e)=>v+e.cents/100,0);
+      bridge+=p.blendedDaily*(Number(payday.slice(-2))-1);
+    }
+    const margin=Math.min(m.balance-future-reserved-(p.projected-p.accumulated)-bridge,
+      m.monthlyIncome-m.spentMonth-p.recurringPendingTotal-(current+target)/100,
+      p.budget?p.difference:Infinity);
+    const sample=all.filter(x=>x.type==="expense"&&x.date.startsWith(month)&&x.date<=today);
+    const ready=/^[A-Z]{3}$/.test(currency)&&sample.length>=3&&all.some(x=>x.type==="income"&&x.date.startsWith(month)&&x.date<=today)&&
+      !all.some(x=>x.date>today&&x.type==="income")&&!s.pilotDeposits?.[key]&&s.pilotSkip!==key;
+    const unit=currency==="ARS"?100:1;
+    const amount=ready?Math.floor(Math.max(0,Math.min(margin*.1,m.monthlyIncome*.01))/unit)*unit*100:0;
+    return {entries,total,current,amount,key,reserved,sample};
+  }
+
+  pilotAction(button){
+    const p=this.savingsPilot(),s=this.state.settings;
+    const pilotDeposits={...s.pilotDeposits};
+    if(button.dataset.action==="pilot-undo"){
+      const id=button.dataset.key;
+      if(!p.entries.some(([k])=>k===id))return;
+      delete pilotDeposits[id];
+      return this.updateSettings({pilotDeposits},"Disponible actualizado");
+    }
+    if(p.key!==button.dataset.key||p.amount!==Number(button.dataset.amount)||!p.amount)return this.render();
+    if(button.dataset.action==="pilot-skip")return this.updateSettings({pilotSkip:p.key},"Por hoy, listo");
+    pilotDeposits[p.key]=p.amount;
+    this.updateSettings({pilotDeposits},"Ahorro registrado");
+  }
+
+  pilotPanel(p,pulse){
+    const {settings:s,movements}=this.state;
+    const fmt=c=>money(c/100,s.currency);
+    const promos=movements.reduce((v,m)=>{
+      const n=s.pilotSavings?.[m.id];
+      return v+(m.type==="expense"&&m.category==="Supermercado"&&m.date<=todayISO()&&Number.isSafeInteger(n)&&n>0&&n<=Math.round(m.amount*100)?n:0);
+    },0);
+    const offer=p.amount&&!pulse.includes('data-action="push"');
+    const small=smallPurchases(movements,s);
+    const previous=new Date();previous.setDate(1);previous.setMonth(previous.getMonth()-1);
+    const prev=previous.getFullYear()+"-"+String(previous.getMonth()+1).padStart(2,"0");
+    const name=m=>String(m.description||"").trim().toLowerCase();
+    let increase="";
+    for(const m of p.sample){
+      if(!name(m)||!(m.recurring?.enabled||/suscrip|streaming|netflix|spotify|youtube|disney|prime video/i.test(name(m)+" "+m.category)))continue;
+      const last=movements.filter(x=>x.type==="expense"&&x.date.startsWith(prev)&&name(x)===name(m)&&x.category===m.category);
+      if(last.length!==1||p.sample.filter(x=>name(x)===name(m)).length!==1||last[0].amount>=m.amount)continue;
+      increase=String(m.description).replaceAll("&","&amp;").replaceAll("<","&lt;")+" · pagaste "+fmt(Math.round((m.amount-last[0].amount)*100))+" más que el mes pasado.";
+      break;
+    }
+    const tip=increase||(small?"Compras chicas · "+fmt(small.total)+" este mes.":"");
+    if(!offer&&!p.total&&!promos&&!tip)return pulse;
+    const summary=`<details style="grid-column:1/-1"><summary style="cursor:pointer;padding:10px 0;font-weight:650">${p.total?"Separaste "+fmt(p.total)+" con Fin de Mes":tip||"Descuentos confirmados · "+fmt(promos)}</summary>
+      ${p.total?`<p>Separado este mes · ${fmt(p.current)}</p>`:""}
+      ${promos?`<p>Descuentos confirmados · ${fmt(promos)}</p>`:""}
+      ${tip&&p.total?`<p>${tip}</p>`:""}
+      ${small&&increase?`<p>Compras chicas · ${fmt(small.total)}</p>`:""}
+      ${p.entries.map(([id,n])=>`<div class="fd-row"><span>${formatDate(id.slice(-10))} · ${fmt(n)}</span><button data-action="pilot-undo" data-key="${id}">Deshacer</button></div>`).join("")}
+      ${offer?pulse:""}<button data-nav="week">Ver mi semana →</button></details>`;
+    if(!offer)return pulse+summary;
+    const attrs=`data-key="${p.key}" data-amount="${p.amount}"`;
+    return `<section class="fd-box" style="grid-column:1/-1"><strong>Hoy podrías separar ${fmt(p.amount)}</strong>
+      <div class="fd-pair"><button style="background:#075543;color:white;border-radius:14px" data-action="pilot-save" ${attrs}>Ya los separé</button><button data-action="pilot-skip" ${attrs}>Ahora no</button></div>
+      ${p.total||promos||tip?summary:pulse?'<details><summary>Pulso financiero</summary>'+pulse+'</details>':""}</section>`;
   }
 
   pulseCard(){
@@ -506,7 +588,7 @@ export class App {
     }
     const p=getPrediction(movements,settings);
     const balance=getDashboardMetrics(movements,settings).balance;
-    const remaining=balance-(p.projected-p.accumulated);
+    const remaining=balance-this.savingsPilot().reserved-(p.projected-p.accumulated);
     const limited=p.budget>0 && p.difference<remaining;
     const available=Math.round(100*(limited?p.difference:remaining));
     const delta=available-Math.round(Number(field.value)*100);
@@ -531,7 +613,7 @@ export class App {
     const label=r=>parseLocalDate(r.key+"-01").toLocaleDateString("es-AR",{month:"long",year:"numeric"});
     let data;
     try {
-      data=comparePurchase(this.state,{cash,financed,count:Number(f.terms),first:f.first,
+      data=comparePurchase(this.state,{reserved:this.savingsPilot().reserved,cash,financed,count:Number(f.terms),first:f.first,
         day:card?.due || parseLocalDate(f.first).getDate(),free:cents(f.free)});
     } catch(error) {
       result.textContent=error.message;
@@ -1062,7 +1144,7 @@ export class App {
     const next=rows.filter(e=>!e.done).sort((a,b)=>a.date.localeCompare(b.date));
     const fmt=n=>money(n,settings.currency);
     const reserve=(settings.salaryPlan?.income||0)*plan.rate/10000;
-    const free=p.monthlyIncome-p.accumulated-p.recurringPendingTotal-reserve;
+    const free=p.monthlyIncome-p.accumulated-p.recurringPendingTotal-reserve-this.savingsPilot().current/100;
     return `<section class="card" style="padding:16px">
       <div class="section-head"><strong>Plan del mes</strong><button class="ghost-btn small" data-action="plan-start">Editar</button></div>
 
@@ -1102,8 +1184,8 @@ export class App {
     if (this.ui.view === "prediction") return PredictionPanel({ state: viewState });
     if (this.ui.view === "history") return MonthlyHistoryPanel({ state: viewState });
     if (this.ui.view === "settings") return '<button class="ghost-btn" data-action="plan-start">Mi plan mensual →</button>' + SettingsPanel({ state: viewState });
-    const home=Dashboard({state:viewState});
-    return home.replace('<div class="tools-feed">',()=>this.pulseCard()+'<div class="tools-feed">')+this.fixedNotice()+this.planSummary();
+    const pilot=this.savingsPilot();
+    return Dashboard({state:viewState,extraReserve:pilot.total/100,highlight:this.pilotPanel(pilot,this.pulseCard())})+this.fixedNotice()+this.planSummary();
   }
 
   renderBottomNav() {
@@ -1197,6 +1279,7 @@ export class App {
 
     const action = button.dataset.action;
     if (!action) return;
+    if(["pilot-save","pilot-undo","pilot-skip"].includes(action))return this.pilotAction(button);
 
     if (["pay-card","settle-card","remove-card","remove-plan","undo-card"].includes(action)) return this.cardAction(action,Number(button.dataset.index));
     const actions = {
