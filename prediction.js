@@ -42,6 +42,30 @@ export const getPendingRecurringExpenses = (movements, reference = new Date()) =
     }))
     .filter((item) => item.occurrences > 0);
 
+// Argentina. Cierres extraordinarios conocidos que pueden afectar el fin de mes.
+// BCRA P51247: el asueto del 31/12/2026 es optativo para cada entidad.
+const yearEndClosures = new Set(["2026-12-31"]);
+function holyWeek(year){
+  // Pascua gregoriana. Jueves y Viernes Santo pueden coincidir con el cierre de marzo.
+  const a=year%19,b=Math.floor(year/100),c=year%100;
+  const h=(19*a+b-Math.floor(b/4)-Math.floor((b-Math.floor((b+8)/25)+1)/3)+15)%30;
+  const l=(32+2*(b%4)+2*Math.floor(c/4)-h-c%4)%7;
+  const n=h+l-7*Math.floor((a+11*h+22*l)/451)+114;
+  return [3,2].map(offset=>toISODate(new Date(year,Math.floor(n/31)-1,n%31+1-offset,12)));
+}
+export function salaryDate(rule,reference=new Date(),offset=0){
+  const d=new Date(reference.getFullYear(),reference.getMonth()+offset+1,0,12);
+  if(!rule.lastBusinessDay){
+    d.setDate(Math.min(d.getDate(),Math.max(1,Number(rule.day)||1)));
+  }else{
+    const holy=holyWeek(d.getFullYear());
+    while([0,6].includes(d.getDay())||yearEndClosures.has(toISODate(d))||holy.includes(toISODate(d))){
+      d.setDate(d.getDate()-1);
+    }
+  }
+  return toISODate(d);
+}
+
 export function monthlyPlan(movements,settings,reference=new Date()) {
   const plan=settings.monthPlan;
   if(!plan || plan.currency!==settings.currency) return [];
@@ -51,7 +75,7 @@ export function monthlyPlan(movements,settings,reference=new Date()) {
   return plan.entries.map(entry=>{
     const id="plan-"+month+"-"+entry.key;
     const day=Math.min(last,entry.day||1);
-    const date=month+"-"+String(day).padStart(2,"0");
+    const date=entry.type==="income"?salaryDate(entry,reference):month+"-"+String(day).padStart(2,"0");
     const previous=movements.find(m=>m.id===id);
     const linked=plan.links?.[id];
     const existing=previous||movements.find(m=>m.id===linked && m.type===entry.type && m.date.startsWith(month));
