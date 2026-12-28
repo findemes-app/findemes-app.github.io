@@ -69,14 +69,14 @@ function smallPurchaseNotice(movements,settings) {
   </section>`;
 }
 
-export const Dashboard = ({ state }) => {
+export const Dashboard = ({ state, extraReserve=0, highlight="" }) => {
   const { movements, settings, metrics: m } = state;
   const p = getPrediction(movements, settings);
   const cash = n => money(n, settings.currency);
   const month = new Date().toLocaleDateString("es-AR", {month:"long", year:"numeric"});
   const reserve = settings.monthPlan?.currency === settings.currency
     ? (settings.salaryPlan?.income || 0) * (settings.monthPlan.rate || 0) / 10000 : 0;
-  const available = m.balance - reserve;
+  const available = m.balance - reserve - extraReserve;
   const limit = m.budget ? Math.min(available, m.budget - m.spentMonth) : available;
   const daily = Math.max(0, Math.floor((limit-p.recurringPendingTotal)/(p.remainingDays+1)));
   const closing = m.balance + (p.monthlyIncome-m.monthlyIncome) - (p.projected-p.accumulated);
@@ -102,6 +102,7 @@ export const Dashboard = ({ state }) => {
           <button data-action="open-income">${icon("plus")} Ingreso</button>
         </div>
       </section>
+      ${highlight}
       <div class="tools-feed">
         <button data-nav="salary">${icon("chart")} Tu sueldo futuro</button>
         <button data-nav="week">${icon("repeat")} Tu semana</button>
