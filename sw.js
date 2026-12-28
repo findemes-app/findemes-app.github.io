@@ -1,4 +1,4 @@
-const CACHE_NAME = "findemes-v22";
+const CACHE_NAME = "findemes-v23";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -6,7 +6,7 @@ const APP_SHELL = [
   "main.js?v=15",
   "App.js?v=15",
   "cloud.js?v=15",
-  "styles.css?v=15",
+  "styles.css?v=23",
   "icons.js?v=15",
   "AuthPanel.js?v=15",
   "Dashboard.js?v=15",
@@ -28,9 +28,9 @@ const APP_SHELL = [
   "prediction.js?v=15",
   "budgetUtils.js?v=15",
   "independentMode.js?v=15",
-  "./icon-192.png",
-  "./icon-512.png",
-  "./apple-touch-icon.png",
+  "./fd-192.png",
+  "./fd-512.png",
+  "./fd-180.png",
   "./icon.png"
 ];
 
@@ -71,7 +71,7 @@ self.addEventListener("message",e=>{
 self.addEventListener("push",event=>{
   event.waitUntil(self.registration.showNotification("Fin de Mes",{
     body:"Tenés una novedad en tu resumen. Abrí Fin de Mes para verla.",
-    tag:"fd-vencimientos",icon:"./icon-192.png"
+    tag:"fd-vencimientos",icon:"./fd-192.png"
   }));
 });
 self.addEventListener("notificationclick",event=>{
