@@ -84,8 +84,8 @@ export class App {
     let currentMonth=todayISO();
     const roll=()=>{
       const next=todayISO();
-      if(next!==currentMonth && !this.ui.modal && !this.ui.guide && this.ui.view==="dashboard"){
-        currentMonth=next; this.render();
+      if(next!==currentMonth && !this.ui.modal && !this.ui.guide && ["dashboard","month"].includes(this.ui.view)){
+        currentMonth=next; this.trackPlan(); this.render();
       }
     };
     window.addEventListener("focus",()=>{roll();this.refreshBenefits();});
@@ -133,6 +133,7 @@ export class App {
   navigate(view) {
     this.ui.guide=null;
     this.ui.weekAmount=undefined;
+    this.trackPlan();
     this.ui.view = view;
     window.scrollTo(0,0);
     this.ui.modal = null;
@@ -271,10 +272,11 @@ export class App {
       m.monthlyIncome-m.spentMonth-p.recurringPendingTotal-(current+target)/100,
       p.budget?p.difference:Infinity);
     const sample=all.filter(x=>x.type==="expense"&&x.date.startsWith(month)&&x.date<=today);
-    const ready=/^[A-Z]{3}$/.test(currency)&&sample.length>=3&&all.some(x=>x.type==="income"&&x.date.startsWith(month)&&x.date<=today)&&
+    const summary=this.margin();
+    const ready=!summary?.review&&!summary?.pending&&/^[A-Z]{3}$/.test(currency)&&sample.length>=3&&all.some(x=>x.type==="income"&&x.date.startsWith(month)&&x.date<=today)&&
       !all.some(x=>x.date>today&&x.type==="income")&&!s.pilotDeposits?.[key]&&s.pilotSkip!==key;
     const unit=currency==="ARS"?100:1;
-    const amount=ready?Math.floor(Math.max(0,Math.min(margin*.1,m.monthlyIncome*.01))/unit)*unit*100:0;
+    const amount=ready?Math.floor(Math.max(0,Math.min(margin*.1,m.monthlyIncome*.01,(summary?.purchase??Infinity)*.1))/unit)*unit*100:0;
     return {entries,total,current,amount,key,reserved,sample};
   }
 
@@ -605,21 +607,26 @@ export class App {
       return;
     }
     const {settings,movements}=this.state;
+    if(!movements.length&&settings.monthPlan?.entries?.some(e=>e.type==="income")){output.innerHTML='<button type="button" data-action="fixed-open">Confirmar el sueldo para calcular →</button>';return;}
     if(!movements.length){
       output.innerHTML='<p>Falta tu saldo para hacer la cuenta.</p><button type="button" data-action="open-income">Registrar ingreso</button>';
       return;
     }
     const p=getPrediction(movements,settings);
+    const window=this.margin();
+    if(window?.review||window?.pending){
+      output.innerHTML='<button type="button" data-action="fixed-open">Revisar el plan antes de calcular →</button>';return;
+    }
     const balance=getDashboardMetrics(movements,settings).balance;
     const remaining=balance-this.savingsPilot().reserved-(p.projected-p.accumulated);
-    const limited=p.budget>0 && p.difference<remaining;
-    const available=Math.round(100*(limited?p.difference:remaining));
+    const limited=window?window.purchaseLimited:p.budget>0 && p.difference<remaining;
+    const available=Math.round(100*(window?.purchase??(limited?p.difference:remaining)));
     const delta=available-Math.round(Number(field.value)*100);
     const fmt=n=>(n/100).toLocaleString("es-AR",{style:"currency",currency:settings.currency,minimumFractionDigits:n%100?2:0});
     const title=delta<0 ? "Te faltarían" : delta===0 ? "Llegás justo" : "Te quedarían";
     output.innerHTML=`<div style="padding:22px;border-radius:18px;background:${delta<0?"#713332":"#075543"};color:white">
       <b>${title}</b><div style="font-size:clamp(1.6rem,6vw,2.3rem);font-weight:750;margin:6px 0">${fmt(Math.abs(delta))}</div>
-      ${limited?(delta<0?"para no pasarte del presupuesto":"de tu presupuesto mensual"):"al cierre del mes, según tus registros"}
+      ${limited?(delta<0?"para no pasarte del presupuesto":"de tu presupuesto mensual"):window?.target?"hasta el "+formatDate(window.target)+(window.pace?", según tu ritmo de gasto":""):"hasta fin de mes"}
       </div>
       `;
   }
@@ -636,7 +643,9 @@ export class App {
     const label=r=>parseLocalDate(r.key+"-01").toLocaleDateString("es-AR",{month:"long",year:"numeric"});
     let data;
     try {
-      data=comparePurchase(this.state,{reserved:this.savingsPilot().reserved,cash,financed,count:Number(f.terms),first:f.first,
+      const margin=this.margin();
+      if(margin?.pending||margin?.review){result.textContent="Revisá primero el cobro y los pagos pendientes.";return;}
+      data=comparePurchase(this.state,{cashWindow:margin?cents(margin.purchase):undefined,target:margin?.target,reserved:this.savingsPilot().reserved,cash,financed,count:Number(f.terms),first:f.first,
         day:card?.due || parseLocalDate(f.first).getDate(),free:cents(f.free)});
     } catch(error) {
       result.textContent=error.message;
@@ -1097,7 +1106,7 @@ export class App {
           return `<button type="button" class="chip" aria-pressed="${on}" style="${on?"background:#075543;color:white":""}" data-action="plan-item" data-label="${label}">${on?"✓ ":"+ "}${label}</button>`;
         }).join("")}</div>
         ${d.items.map((item,i)=>`<label>${escape(item.label)}${tags.includes(item.label)?"":`<button type="button" class="ghost-btn small" data-action="plan-item" data-label="${escape(item.label)}">Quitar</button>`}<div style="display:grid;grid-template-columns:2fr 1fr;gap:8px">${field("sum"+i,item.cents).replace('min="0"','required min="0.01"')}<input name="day${i}" aria-label="Día opcional" placeholder="Día" type="number" inputmode="numeric" min="1" max="31" value="${item.day||""}"></div></label>`).join("")}
-        <small>Sin cuotas ni recurrentes ya cargados. Día opcional.</small>`:
+        <small>Si no sabés el día, podés aclararlo en Mi mes.</small>`:
         `<h2>¿Cuánto querés ahorrar?</h2>
         <div class="chip-row">${[0,5,10,20].map(n=>`<button type="button" class="chip" data-action="plan-rate" data-rate="${n}" style="${d.rate===n?"background:#075543;color:white":""}">${n?n+"%":"Por ahora nada"}</button>`).join("")}</div>
         <label>Porcentaje<input type="number" name="rate" min="0" max="100" required value="${d.rate}"></label>
@@ -1111,7 +1120,7 @@ export class App {
   planRead(form){
     const d=this.ui.guide, data=new FormData(form);
     if(d.step===1){ d.income=Math.round(Number(data.get("income"))*100); d.lastBusinessDay=data.has("lastBusinessDay"); d.day=Number(form.elements.payday.value)||31; }
-    if(d.step===2) d.items.forEach((e,i)=>{e.cents=Math.round(Number(data.get("sum"+i))*100);e.day=Number(data.get("day"+i));});
+    if(d.step===2) d.items.forEach((e,i)=>{e.cents=Math.round(Number(data.get("sum"+i))*100);e.day=Number(data.get("day"+i));if(e.day)delete e.timing;});
     if(d.step===3) d.rate=Number(data.get("rate"));
   }
 
@@ -1119,15 +1128,19 @@ export class App {
     this.planRead(form);
     const d=this.ui.guide;
     if(d.step<3){d.step++;window.scrollTo(0,0);this.render();return;}
+    this.trackPlan();
     const {settings}=this.state;
     const expenses=d.items.filter(i=>i.cents>0);
     const entries=d.income?[{key:"income",type:"income",label:"Sueldo",day:d.day,lastBusinessDay:d.lastBusinessDay,cents:d.income},...expenses]:expenses;
     const fixed=expenses.reduce((v,e)=>v+e.cents,0);
-    const links=settings.monthPlan?.links||{};
+    const previous=settings.monthPlan?.currency===settings.currency?settings.monthPlan:{};
+    const links=previous.links||{};
+    const monthPlan={...previous,entries,rate:d.rate,currency:settings.currency,links,trackedMonth:todayISO().slice(0,7)};
+    this.ui.checkSalary=!!d.income&&!previous.entries?.some(e=>e.type==="income");
     this.ui.guide=null;
     this.ui.view="dashboard";
     history.replaceState({view:"dashboard"},"","#dashboard");
-    this.updateSettings({paydayReviewed:true,paySchedule:d.income?{day:d.day,lastBusinessDay:d.lastBusinessDay}:settings.paySchedule,monthPlan:{entries,rate:d.rate,currency:settings.currency,links},
+    this.updateSettings({paydayReviewed:true,paySchedule:d.income?{day:d.day,lastBusinessDay:d.lastBusinessDay}:previous.entries?.some(e=>e.type==="income")?null:settings.paySchedule,monthPlan,
       salaryPlan:{currency:settings.currency,income:d.income,fixed},guideSkipped:true},"Plan mensual guardado");
     window.scrollTo(0,0);
   }
@@ -1179,6 +1192,7 @@ export class App {
     const plan=structuredClone(s.monthPlan||{entries:[],currency:s.currency,rate:0,links:{}});
     const key="auto-"+crypto.randomUUID();
     const {label,day,cents,paid}=item;
+    plan.trackedMonth ||= month;
     plan.entries.push({label,day,cents,key,type:"expense"});
     plan.links ||= {};
     if(paid) plan.links["plan-"+month+"-"+key]=paid;
@@ -1202,41 +1216,107 @@ export class App {
       <button class="ghost-btn" data-action="fixed-skip">Ahora no</button></div></section>`;
   }
 
-  planSummary(){
+  trackPlan(){
+    if(this.ui.showAuth)return;
     const {settings,movements}=this.state;
-    const plan=settings.monthPlan;
-    if(!plan || plan.currency!==settings.currency || !plan.entries.length)
-      return settings.guideSkipped?"":'<button class="ghost-btn" data-action="plan-start">Organizar mi mes →</button>';
-    const p=getPrediction(movements,settings);
-    const rows=p.planRows||[];
+    const plan=payCalendar.rollPlan?.(movements,settings);
+    if(plan){settings.monthPlan=plan;this.persist("");}
+  }
+
+  margin(){
+    const {settings,movements}=this.state;
+    return payCalendar.cashWindow?.(movements,settings,getDashboardMetrics(movements,settings));
+  }
+
+  planSummary(){
+    const {settings:s,movements:ms}=this.state, plan=s.monthPlan;
+    if(!plan||plan.currency!==s.currency||(!plan.entries.length&&!plan.arrears?.length))
+      return '<button class="ghost-btn" data-action="plan-start">Organizar mi mes →</button>';
+    const rows=getPrediction(ms,s).planRows;
     const next=rows.filter(e=>!e.done).sort((a,b)=>a.date.localeCompare(b.date));
-    const fmt=n=>money(n,settings.currency);
-    const reserve=(settings.salaryPlan?.income||0)*plan.rate/10000;
-    const free=p.monthlyIncome-p.accumulated-p.recurringPendingTotal-reserve-this.savingsPilot().current/100;
+    const missing=rows.filter(e=>e.type==="expense"&&!e.overdue&&!e.day&&!e.timing);
+    const fmt=n=>money(n,s.currency);
+    const esc=v=>String(v||"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
+    const btn=(e,a,t)=>`<button class="ghost-btn small" data-index="${rows.indexOf(e)}" data-action="plan-${a}" data-month="${todayISO().slice(0,7)}">${t}</button>`;
+    const desc=m=>esc(m.description||m.category||"Movimiento")+" · "+fmt(m.amount)+" · "+formatDate(m.date);
+    const renderRow=e=>{
+      const options=e.options||[],when=e.overdue?e.month+" · pendiente":e.day?formatDate(e.date):"";
+      return `<section data-payment style="display:grid;gap:8px;padding:14px 0;border-top:1px solid var(--line);overflow-wrap:anywhere;min-width:0">
+        <strong>${esc(e.label)} · ${fmt(e.amount)}</strong>
+        ${when?"<small>"+when+"</small>":""}
+        ${e.possible?"¿Es este movimiento? "+desc(e.possible):""}
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          ${btn(e,"confirm",e.possible?"Vincular registro":e.type==="income"?"Ya cobré":e.overdue?"Pagar hoy":"Ya pagué")}
+          ${e.possible?btn(e,"reject","Es otro"):""}${e.overdue?btn(e,"ignore","Ya está resuelto"):""}
+        </div>
+        ${options.length?`<details style="min-width:0"><summary>Elegir un movimiento ya cargado</summary>
+        <select aria-label="Movimiento a vincular" style="max-width:100%">${options.map(m=>'<option value="'+ms.indexOf(m)+'">'+desc(m)+'</option>').join("")}</select>
+        ${btn(e,"link","Vincular sin duplicar")}</details>`:""}
+      </section>`;
+    };
     return `<section class="card" style="padding:16px">
       <div class="section-head"><strong>Plan del mes</strong><button class="ghost-btn small" data-action="plan-start">Editar</button></div>
-
-      <details id="monthly-pending" style="padding-bottom:32px"><summary style="padding:10px 0">${next.length?next.length+" por confirmar":"Todo confirmado"} · Ahorro ${fmt(reserve)}</summary>
-      <p>${fmt(free)} libres previstos</p>
-      ${next.map(e=>`<div class="section-head" style="flex-wrap:wrap;padding:8px 0">
-        <span>${String(e.label).replaceAll("&","&amp;").replaceAll("<","&lt;")} · ${fmt(e.amount)} ${e.day?" · "+formatDate(e.date):""}</span>
-        <button class="ghost-btn small" data-action="plan-confirm" data-index="${rows.indexOf(e)}" data-month="${e.date.slice(0,7)}">${e.possible?"Vincular registro":e.type==="income"?"Ya cobré":"Ya pagué"}</button>
-      </div>`).join("")}</details></section>`;
+      <details id="monthly-pending"><summary style="padding:10px 0">${next.length?next.length+" por confirmar":"Pagos confirmados"}${missing.length?" · "+missing.length+" sin fecha":""}</summary>
+      ${missing.map(e=>`<div style="padding:10px 0"><p>¿Cuándo vence ${esc(e.label)} cada mes?</p>
+        <div class="fd-pair">${btn(e,"before","Antes de cobrar")}${btn(e,"after","Después de cobrar")}</div></div>`).join("")}
+      ${rows.filter(e=>!e.overdue&&!e.day&&e.timing).map(e=>`<div style="padding:8px 0">${esc(e.label)} · ${e.timing==="before"?"Antes de cobrar":"Después de cobrar"} ${btn(e,e.timing==="before"?"after":"before","Cambiar")}</div>`).join("")}
+      ${next.map(renderRow).join("")}</details></section>`;
   }
 
   planConfirm(button){
-    const {settings,movements}=this.state;
+    const {settings,movements}=this.state,plan=settings.monthPlan;
     const row=getPrediction(movements,settings).planRows[Number(button.dataset.index)];
-    if(!row||row.done||button.dataset.month!==todayISO().slice(0,7)) return this.render();
-    if(row.possible){
-      if(!confirm("¿Usar el movimiento de "+money(row.possible.amount,settings.currency)+" del "+formatDate(row.possible.date)+"?")) return;
-      settings.monthPlan.links[row.id]=row.possible.id;
-    } else {
+    const a=button.dataset.action;
+    if(!row||button.dataset.month!==todayISO().slice(0,7))return this.render();
+    if(a==="plan-before"||a==="plan-after"){
+      const entry=plan.entries.find(e=>e.key===row.key);
+      if(!entry||entry.day)return;
+      entry.timing=a==="plan-before"?"before":"after";
+    }else if(row.done)return;
+    else if(a==="plan-ignore"){
+      if(!row.overdue||!confirm("¿Cerrar este pendiente sin descontar dinero ni crear un pago?"))return;
+      (plan.ignored||={})[row.id]=true;
+    }else if(a==="plan-reject"){
+      if(!row.possible)return;
+      ((plan.rejected||={})[row.id]||=[]).push(row.possible.id);
+    }else if(a==="plan-link"||row.possible){
+      const m=a==="plan-link"?movements[Number(button.closest("[data-payment]").querySelector("select").value)]:row.possible;
+      if(!m||!(row.options||[row.possible]).includes(m)||!confirm("¿Vincular "+money(m.amount,settings.currency)+" del "+formatDate(m.date)+" sin volver a registrarlo?"))return;
+      (plan.links||={})[row.id]=m.id;
+    }else{
+      if((row.options?.length||row.overdue)&&!confirm("¿Registrar un movimiento nuevo de "+money(row.amount,settings.currency)+"? Si ya lo cargaste, cancelá y vinculalo."))return;
       const time=new Date().toISOString();
       movements.unshift({id:row.id,type:row.type,amount:row.amount,category:row.type==="income"?"":row.label,
         description:row.label,date:todayISO(),paymentMethod:"",recurring:{enabled:false},createdAt:time,updatedAt:time});
     }
-    this.updateSettings({monthPlan:settings.monthPlan},"Confirmado");
+    this.ui.checkSalary=false;
+    this.updateSettings({monthPlan:plan},"Plan actualizado");
+    const pending=this.root.querySelector("#monthly-pending");
+    if(pending)pending.open=true;
+  }
+
+  showPlan(){
+    this.navigate("month");
+    const panel=this.root.querySelector("#monthly-pending");
+    if(panel){panel.open=true;panel.scrollIntoView({block:"center"});}
+  }
+
+  salaryPaid(){
+    const rows=getPrediction(this.state.movements,this.state.settings).planRows;
+    const i=rows.findIndex(r=>r.type==="income"&&!r.done);
+    if(i<0)return this.render();
+    if(rows[i].possible||rows[i].options?.length)return this.showPlan();
+    if(confirm("¿Registrar el sueldo de "+money(rows[i].amount,this.state.settings.currency)+" como cobrado hoy?"))
+      this.planConfirm({dataset:{index:i,month:todayISO().slice(0,7),action:"plan-confirm"}});
+  }
+
+  installmentNews(){
+    const {movements,settings}=this.state;
+    const today=todayISO(),month=today.slice(0,7);
+    const last=installments(settings,movements).filter(r=>r.plan.count>1&&r.number===r.plan.count&&r.paid&&r.date.startsWith(month)&&r.date<=today);
+    if(!last.length)return "";
+    const total=last.reduce((n,r)=>n+r.cents,0);
+    return `<button class="fd-invite" data-nav="cards">Terminaste de pagar ${last.length===1?"una compra":last.length+" compras"}. El mes que viene liberás ${money(total/100,settings.currency)} →</button>`;
   }
 
   renderView(viewState) {
@@ -1248,8 +1328,8 @@ export class App {
     if (this.ui.view === "simulate") return this.purchasePanel();
     if (this.ui.view === "cards") return this.cardsPanel();
     if (this.ui.view === "movements") return historyUI.MovementsList({ state: viewState });
-    if (this.ui.view === "budget") return BudgetPanel({ state: viewState });
-    if (this.ui.view === "prediction") return PredictionPanel({ state: viewState });
+    if (this.ui.view === "budget") return BudgetPanel({ state: {...viewState,margin:this.margin()} });
+    if (this.ui.view === "prediction") return PredictionPanel({ state: {...viewState,margin:this.margin()} });
     if (this.ui.view === "history") return MonthlyHistoryPanel({ state: viewState });
     if (this.ui.view === "settings") return `<div class="fd-profile">
       <button data-action="plan-start">${icon("target")} Mi plan mensual</button>
@@ -1271,10 +1351,10 @@ export class App {
         ${saving?`<div class="fd-feature">${saving}</div>`:""}
         ${Dashboard({state:{...viewState,showReport:true}})}`;
     }
-    const focus=this.ui.paydayNotice?"":fixed.includes("fixed-open")?fixed:pulse.includes('data-action="push"')?pulse:fixed||saving;
+    const focus=this.ui.paydayNotice?"":fixed.includes("fixed-open")?fixed:pulse.includes('data-action="push"')?pulse:fixed||this.installmentNews()||saving;
     const intro=!viewState.movements.length&&!viewState.settings.monthPlan?
       '<button data-action="plan-start" class="fd-invite">Organizá tu mes <span>Armar mi plan →</span></button>':"";
-    return Dashboard({state:viewState,extraReserve:pilot.total/100,highlight:focus||intro});
+    return Dashboard({state:{...viewState,checkSalary:this.ui.checkSalary},extraReserve:pilot.total/100,highlight:focus||intro});
   }
 
   renderBottomNav() {
@@ -1359,6 +1439,7 @@ export class App {
 
     const action = button.dataset.action;
     if (!action) return;
+    if(["plan-before","plan-after","plan-reject","plan-ignore","plan-link"].includes(action))return this.planConfirm(button);
     if(["pilot-save","pilot-undo","pilot-skip"].includes(action))return this.pilotAction(button);
 
     if (["pay-card","settle-card","remove-card","remove-plan","undo-card"].includes(action)) return this.cardAction(action,Number(button.dataset.index));
@@ -1368,7 +1449,11 @@ export class App {
       "fixed-add":()=>this.fixedChoice(true),
       "fixed-skip":()=>this.fixedChoice(false),
       "show-all":()=>{this.ui.filters={...this.ui.filters,period:"all",category:"",paymentMethod:""};this.navigate("movements");},
-      "fixed-open":()=>{this.navigate("month");const d=this.root.querySelector("#monthly-pending");if(d){this.root.querySelector(".toast")?.remove();d.open=true;d.scrollIntoView({block:"center"});}},
+      "salary-paid":()=>this.salaryPaid(),
+      "salary-later":()=>{this.ui.checkSalary=false;this.render();},
+      "view-month":()=>this.navigate("month"),
+      "see-margin":()=>{this.navigate("month");const d=this.root.querySelector("#payday");if(d){d.querySelector("details").open=true;d.scrollIntoView({block:"center"});}},
+      "fixed-open":()=>this.showPlan(),
       "payday-dismiss":()=>{this.ui.paydayNotice=false;this.updateSettings({paydayReviewed:true},"Listo");},
       "payday-edit":()=>{this.ui.paydayNotice=true;this.render();window.scrollTo(0,0);},
       "plan-start":()=>this.planStart(),
@@ -1562,6 +1647,8 @@ export class App {
   }
 
   offerPlan(){
+    this.ui.checkSalary=false;
+    this.trackPlan();
     this.ui.guide=null;
     this.syncPulse();
     const {settings,movements}=this.state;
@@ -1916,6 +2003,7 @@ export class App {
     try {
       const text = await file.text();
       this.state = normalizeState(JSON.parse(text));
+      this.trackPlan();
       this.persist("Backup importado");
       this.render();
     } catch {
