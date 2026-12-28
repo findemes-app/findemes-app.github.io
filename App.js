@@ -1,5 +1,5 @@
 import { Dashboard, smallPurchases } from "./Dashboard.js?v=15";
-import { AddExpenseModal } from "./AddExpenseModal.js?v=15";
+import * as expenseUI from "./AddExpenseModal.js?v=15";
 import { AddIncomeModal } from "./AddIncomeModal.js?v=15";
 import { MovementsList } from "./MovementsList.js?v=15";
 import { BudgetPanel } from "./BudgetPanel.js?v=15";
@@ -94,6 +94,13 @@ export class App {
     this.root.addEventListener("toggle",event=>{
       if(event.target.id==="financing") event.target.querySelector("fieldset").disabled=!event.target.open;
     },true);
+    this.root.addEventListener("keydown",event=>{
+      if(event.target.name==="quick"&&event.key==="Enter"&&!event.isComposing){
+        event.preventDefault();
+        event.target.blur();
+        event.target.form.querySelector('button[type="submit"]').scrollIntoView({block:"nearest"});
+      }
+    });
     this.root.addEventListener("submit", (event) => this.handleSubmit(event));
     this.root.addEventListener("change", (event) => this.handleChange(event));
     this.root.addEventListener("input", (event) => this.handleInput(event));
@@ -1214,7 +1221,7 @@ export class App {
 
   renderModal() {
     const movement = this.state.movements.find((item) => item.id === this.ui.editingId);
-    if (this.ui.modal === "expense") return AddExpenseModal({ settings: this.state.settings, movement });
+    if (this.ui.modal === "expense") return expenseUI.AddExpenseModal({ settings: this.state.settings, movement });
     if (this.ui.modal === "income") return AddIncomeModal({ movement });
     if (this.ui.modal === "calculator") return CalculatorModal({ settings: this.state.settings, calculator: this.ui.calculator });
     if (this.ui.modal === "independent") return IndependentModePanel({ state: this.state });
@@ -1399,6 +1406,11 @@ export class App {
   }
 
   handleInput(event) {
+    if(event.target.form?.dataset.form==="expense"){
+      const input=event.target;
+      if(input.name==="quick")return expenseUI.fillQuickExpense(input);
+      if(input.name==="newCategory")input.form.elements.category.required=!input.value.trim();
+    }
     if(event.target.form?.dataset.form==="plan-guide"){
       if(event.target.name==="rate"){
         this.planRead(event.target.form);
@@ -1559,6 +1571,8 @@ export class App {
     const existing = this.state.movements.find((item) => item.id === id);
     const newCategory = String(data.newCategory || "").trim();
     if (type === "expense" && newCategory) this.ensureCategory(newCategory);
+    if(type==="expense" && ["Visa","Mastercard","Amex"].includes(data.paymentMethod) && !this.state.settings.paymentMethods.includes(data.paymentMethod))
+      this.state.settings.paymentMethods=[...this.state.settings.paymentMethods,data.paymentMethod];
 
     const movement = {
       id,
