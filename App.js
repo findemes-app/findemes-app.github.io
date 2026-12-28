@@ -63,7 +63,7 @@ export class App {
 
   viewFromHash() {
     const view = window.location.hash.replace("#", "");
-    return ["salary","week", "radar", "simulate", "cards", "dashboard", "movements", "budget", "prediction", "history", "settings"].includes(view) ? view : "dashboard";
+    return ["salary","week","directory", "radar", "simulate", "cards", "dashboard", "movements", "budget", "prediction", "history", "settings"].includes(view) ? view : "dashboard";
   }
 
   applyHistoryState() {
@@ -151,22 +151,32 @@ export class App {
         ${this.ui.toast ? `<div class="toast">${this.ui.toast}</div>` : ""}
       </main>
     `;
+    if(this.ui.view==="radar" && this.ui.radarDraft && this.root.querySelector("#radar-amount")){
+      const {amount,method}=this.ui.radarDraft;
+      this.root.querySelector("#radar-amount").value=amount;
+      this.root.querySelector("#radar-method").value=method;
+      this.root.querySelector("#radar-results").innerHTML=this.radarResults(amount,method);
+    }
     const panel=this.root.querySelector("#radar-live");
     if(panel) this.loadRadarLinks(panel);
   }
 
   renderCloudBar() {
     const connected = Boolean(this.ui.cloudSession && isCloudConfigured());
+    const failed = connected && this.ui.cloudSync === "error";
+    if (this.ui.view !== "settings") {
+      return failed ? `<button class="ghost-btn small" data-nav="settings" style="color:var(--danger)">Cambios sin sincronizar · Ver ajustes →</button>` : "";
+    }
     const label = connected
       ? this.ui.cloudSync === "syncing"
         ? "Sincronizando..."
         : this.ui.cloudSync === "error"
-          ? "Nube con error"
-          : `Cuenta: ${this.ui.cloudSession.email}`
+          ? "Cambios sin sincronizar"
+          : `Cuenta: ${String(this.ui.cloudSession.email).replace(/@findemes\.local$/i,"").replaceAll("&","&amp;").replaceAll("<","&lt;")}`
       : "Modo local";
     return `
       <section class="cloud-bar ${connected ? "connected" : "local"}">
-        <span>${icon(connected ? "check" : "home")} ${label}</span>
+        <span>${icon(failed ? "alert" : connected ? "check" : "home")} ${label}</span>
         ${
           connected
             ? `<button class="ghost-btn small" data-action="sync-now">Sincronizar</button><button class="ghost-btn small" data-action="sign-out">Salir</button>`
@@ -568,7 +578,16 @@ export class App {
             </select></label>
           <div id="radar-results" aria-live="polite" style="display:grid;gap:14px">${this.radarResults()}</div>
           
-          <h2>Más beneficios para consultar</h2>
+          <button data-action="open-directory">Buscar comercios →</button>
+        </section>
+      </div>`;
+  }
+
+  directoryPanel() {
+    return `<div class="page-head"><h1>Comercios</h1>
+        <button class="ghost-btn small" data-action="back-radar">← Volver</button></div>
+      <div class="overview" style="grid-template-columns:minmax(0,1fr)">
+        <section class="fd-box">
           <div id="radar-live" aria-live="polite">Buscando enlaces recientes…</div>
           <div class="fd-row">
             <a style="color:var(--primary)" href="https://www.modo.com.ar/promos" target="_blank" rel="noopener noreferrer">Ver MODO ↗</a>
@@ -741,6 +760,7 @@ export class App {
   renderView(viewState) {
     if(this.ui.view==="salary") return this.salaryPanel();
     if(this.ui.view==="week") return this.weeklyPanel();
+    if(this.ui.view==="directory") return this.directoryPanel();
     if(this.ui.view==="radar") return this.radarPanel();
     if (this.ui.view === "simulate") return this.purchasePanel();
     if (this.ui.view === "cards") return this.cardsPanel();
@@ -846,6 +866,14 @@ export class App {
 
     if (["pay-card","settle-card","remove-card","remove-plan","undo-card"].includes(action)) return this.cardAction(action,Number(button.dataset.index));
     const actions = {
+      "open-directory": () => {
+        this.ui.radarDraft={amount:this.root.querySelector("#radar-amount").value,method:this.root.querySelector("#radar-method").value};
+        this.navigate("directory");
+      },
+      "back-radar": () => {
+        if(history.state?.view==="directory" && this.ui.radarDraft) history.back();
+        else this.navigate("radar");
+      },
       "open-expense": () => this.openModal("expense"),
       "open-income": () => this.openModal("income"),
       "open-calculator": () => this.openModal("calculator"),
@@ -980,6 +1008,7 @@ export class App {
   }
 
   showAuth() {
+    this.ui.radarDraft=null;
     this.ui.weekAmount=undefined;
     this.ui.localOnly = false;
     this.ui.showAuth = true;
@@ -1010,7 +1039,7 @@ export class App {
       this.ui.showAuth = false;
       this.ui.localOnly = false;
       this.ui.cloudSync = "synced";
-      this.toast("Cuenta conectada");
+      this.ui.toast = "";
       this.render();
     } catch (error) {
       this.ui.cloudSync = "error";
@@ -1022,6 +1051,7 @@ export class App {
   signOut() {
     this.ui.weekAmount=undefined;
     cloudSignOut();
+    this.ui.radarDraft=null;
     this.ui.cloudSession = null;
     this.ui.cloudSync = "idle";
     this.ui.showAuth = true;
