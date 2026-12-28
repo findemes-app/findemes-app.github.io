@@ -74,6 +74,12 @@ export const Dashboard = ({ state }) => {
   const p = getPrediction(movements, settings);
   const cash = n => money(n, settings.currency);
   const month = new Date().toLocaleDateString("es-AR", {month:"long", year:"numeric"});
+  const reserve = settings.monthPlan?.currency === settings.currency
+    ? (settings.salaryPlan?.income || 0) * (settings.monthPlan.rate || 0) / 10000 : 0;
+  const available = m.balance - reserve;
+  const limit = m.budget ? Math.min(available, m.budget - m.spentMonth) : available;
+  const daily = Math.max(0, Math.floor((limit-p.recurringPendingTotal)/(p.remainingDays+1)));
+  const closing = m.balance + (p.monthlyIncome-m.monthlyIncome) - (p.projected-p.accumulated);
   const used = m.budget ? Math.round(m.spentMonth / m.budget * 100) : 0;
   const categories = expensesByCategory(movements).map(item => ({
     ...item, name: String(item.name).replaceAll("&","&amp;").replaceAll("<","&lt;")
@@ -83,13 +89,13 @@ export const Dashboard = ({ state }) => {
     <div class="overview">
       <section class="balance">
         <div class="fd-row">
-          <span>Saldo registrado</span>
+          <span>Tenés</span>
           <button data-action="toggle-theme" aria-label="Cambiar tema">${icon(settings.theme === "dark" ? "sun" : "moon")}</button>
         </div>
         <h1>${cash(m.balance)}</h1>
-        <div class="fd-pair">
-          ${stat("Ingresos del mes",m.monthlyIncome)}
-          ${stat("Gastos del mes",m.spentMonth)}
+        <div class="fd-pair" style="overflow-wrap:anywhere">
+          ${stat("Para gastar hoy",daily)}
+          ${stat("Cierre estimado",closing)}
         </div>
         <div class="fd-pair actions">
           <button data-action="open-expense">${icon("minus")} Gasto</button>
@@ -102,12 +108,16 @@ export const Dashboard = ({ state }) => {
         <button data-nav="simulate">${icon("calculator")} ¿Me alcanza?</button>
         <button data-nav="radar">${icon("target")} Radar de ahorro</button>
       </div>
+      <details style="grid-column:1/-1">
+      <summary style="padding:14px 0;cursor:pointer;font-weight:650">Ver detalle del mes</summary>
+      <div class="overview">
       <section class="fd-box plan">
+        <div class="fd-pair">${stat("Ingresos",m.monthlyIncome)}${stat("Gastos",m.spentMonth)}</div>
         <div class="fd-row"><h2>Presupuesto</h2><span>${month}</span></div>
         ${m.budget ? `
           <div class="fd-row"><b>${used}% usado</b><span>de ${cash(m.budget)}</span></div>
           <progress aria-label="Presupuesto usado" value="${Math.min(100,used)}" max="100"></progress>
-          ${p.remainingDays ? `<div class="fd-pair">${stat("Margen diario",p.recommendedDaily)}${stat("Reservado",p.recurringPendingTotal)}</div>
+          ${p.remainingDays ? `<div class="fd-pair">${stat("Para gastar hoy",daily)}${stat("Reservado",p.recurringPendingTotal)}</div>
           ` : "<p>Hoy cierra el mes.</p>"}
         ` : `<p>Sin presupuesto.</p>`}
         <button data-nav="budget">${icon("target")} ${m.budget ? "Editar" : "Definir"} presupuesto</button>
@@ -132,5 +142,5 @@ export const Dashboard = ({ state }) => {
         <div class="fd-row"><h2>Balance del mes</h2><button data-nav="history">Ver historial →</button></div>
         <div class="fd-pair">${stat("Ingresos menos gastos",m.monthDifference)}${stat("Saldo total",m.balance)}</div>
       </section>
-    </div>`;
+    </div></details></div>`;
 };
