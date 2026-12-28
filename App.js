@@ -48,6 +48,15 @@ export class App {
 
   start() {
     this.bindInstallPrompt();
+    let currentMonth=todayISO().slice(0,7);
+    const roll=()=>{
+      const next=todayISO().slice(0,7);
+      if(next!==currentMonth && !this.ui.modal && !this.ui.guide && this.ui.view==="dashboard"){
+        currentMonth=next; this.render();
+      }
+    };
+    window.addEventListener("focus",roll);
+    window.setInterval(roll,60000);
     window.addEventListener("popstate", () => this.applyHistoryState());
     loadCloudSession();
     document.title="FindeMes 2.0";
@@ -67,6 +76,7 @@ export class App {
   }
 
   applyHistoryState() {
+    this.ui.guide=null;
     if (this.ui.modal) {
       this.ui.modal = null;
       this.ui.editingId = null;
@@ -76,6 +86,7 @@ export class App {
   }
 
   navigate(view) {
+    this.ui.guide=null;
     this.ui.weekAmount=undefined;
     this.ui.view = view;
     window.scrollTo(0,0);
@@ -130,7 +141,7 @@ export class App {
             <span class="app-mark">${icon("wallet")}</span>
             <strong>FindeMes 2.0</strong>
           </div>
-          ${this.ui.showAuth && !this.ui.localOnly ? "" : '<button class="ghost-btn small" data-nav="cards">Tarjetas</button>'}
+          ${(this.ui.showAuth && !this.ui.localOnly)||this.ui.guide ? "" : '<button class="ghost-btn small" data-nav="cards">Tarjetas</button>'}
           <button class="icon-btn" data-action="open-calculator" aria-label="Calculadora">${icon("calculator")}</button>
         </header>
         <div class="content">
@@ -146,7 +157,7 @@ export class App {
                 ${this.renderView(viewState)}`
           }
         </div>
-        ${this.ui.showAuth && !this.ui.localOnly ? "" : this.renderBottomNav()}
+        ${(this.ui.showAuth && !this.ui.localOnly)||this.ui.guide ? "" : this.renderBottomNav()}
         ${this.renderModal()}
         ${this.ui.toast ? `<div class="toast">${this.ui.toast}</div>` : ""}
       </main>
@@ -735,7 +746,7 @@ export class App {
       const cards=dues.reduce((a,r)=>a+r.cents,0);
       return {name:d.toLocaleDateString("es-AR",{month:"long",year:"numeric"}),dues,cards,free:income-fixed-cards};
     });
-    const form=`<form class="form-stack" data-form="salary">
+    const form=settings.monthPlan?.currency===cur?'<button class="ghost-btn" data-action="plan-start">Editar mi plan mensual</button>':`<form class="form-stack" data-form="salary">
       <label>Sueldo neto mensual<input required name="income" inputmode="decimal" type="number" min="0.01" step="0.01" max="99999999999" placeholder="0" value="${income/100||""}"></label>
       <label>Gastos fijos sin cuotas<input name="fixed" inputmode="decimal" type="number" min="0" max="99999999999" step="0.01" placeholder="0" value="${fixed/100||""}"></label>
       <button type="submit" class="primary-btn" style="background:#076751;color:white;padding:14px;border-radius:15px">Ver mis próximos 6 meses</button></form>`;
@@ -757,7 +768,114 @@ export class App {
       <button class="ghost-btn" data-nav="cards">Mis tarjetas →</button></div>`;
   }
 
+  planStart() {
+    const {settings,movements}=this.state;
+    const plan=settings.monthPlan?.currency===settings.currency?settings.monthPlan:null;
+    const old=settings.salaryPlan?.currency===settings.currency?settings.salaryPlan:{};
+    const salary=plan?.entries.find(e=>e.type==="income");
+    const recent=movements.filter(m=>m.type==="income" && /sueldo|salario/i.test(m.description)).sort((a,b)=>b.date.localeCompare(a.date))[0];
+    const items=plan?.entries.filter(e=>e.type==="expense").map(e=>({...e})) || [];
+    if(!plan && old.fixed) items.push({label:"Otros fijos",key:"previous",cents:old.fixed,day:0,type:"expense"});
+    this.ui.guide={step:1,income:salary?.cents??old.income??Math.round((recent?.amount||0)*100),
+      day:salary?.day||Number(recent?.date.slice(-2))||1,items,rate:plan?.rate||0};
+    this.render();
+  }
+
+  planGuide(){
+    const d=this.ui.guide;
+    const tags=["Alquiler","Expensas","Luz","Gas","Agua","Internet","Celular","Seguro","Gimnasio","Streaming","Prepaga","Educación","Otros fijos"];
+    const escape=s=>String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll('"',"&quot;");
+    const field=(name,value)=>`<input name="${name}" type="number" inputmode="decimal" min="0" max="99999999999" step="0.01" placeholder="Importe" value="${value/100||""}">`;
+    const total=d.items.reduce((v,i)=>v+i.cents,0);
+    const fmt=c=>money(c/100,this.state.settings.currency);
+    const reserved=Math.round(d.income*d.rate/100);
+    return `<div class="card" style="max-width:520px;width:100%;margin:auto">
+      <div class="section-head"><strong>Tu plan · ${d.step}/3</strong><button class="ghost-btn small" data-action="plan-skip">Ahora no</button></div>
+      <progress style="width:100%;accent-color:#087156" max="3" value="${d.step}"></progress>
+      <form class="form-stack" data-form="plan-guide">
+      ${d.step===1?`<h2>¿Cuánto cobrás?</h2>
+        <p style="margin:0;color:var(--muted)">Con estos datos calculamos cuánto te queda cada mes.</p>
+        <label>Sueldo neto mensual${field("income",d.income)}</label>
+        <label>Día de cobro<input name="payday" required type="number" min="1" max="31" inputmode="numeric" value="${d.day}"></label>`:
+        d.step===2?`<h2>¿Qué pagás todos los meses?</h2>
+        <div class="chip-row" style="flex-wrap:wrap;overflow:visible">${tags.map((label,i)=>{
+          const on=d.items.some(x=>x.label===label);
+          return `<button type="button" class="chip" aria-pressed="${on}" style="${on?"background:#075543;color:white":""}" data-action="plan-item" data-label="${label}">${on?"✓ ":"+ "}${label}</button>`;
+        }).join("")}</div>
+        ${d.items.map((item,i)=>`<label>${escape(item.label)}<div style="display:grid;grid-template-columns:2fr 1fr;gap:8px">${field("sum"+i,item.cents).replace('min="0"','required min="0.01"')}<input name="day${i}" aria-label="Día opcional" placeholder="Día" type="number" inputmode="numeric" min="1" max="31" value="${item.day||""}"></div></label>`).join("")}
+        <small>Sin cuotas ni recurrentes ya cargados. Día opcional.</small>`:
+        `<h2>¿Cuánto querés ahorrar?</h2>
+        <div class="chip-row">${[0,5,10,20].map(n=>`<button type="button" class="chip" data-action="plan-rate" data-rate="${n}" style="${d.rate===n?"background:#075543;color:white":""}">${n?n+"%":"Por ahora nada"}</button>`).join("")}</div>
+        <label>Porcentaje<input type="number" name="rate" min="0" max="100" required value="${d.rate}"></label>
+        <div style="background:#075543;color:white;border-radius:18px;padding:20px">Después de fijos y ahorro
+          <h2 id="plan-out" style="color:white">${fmt(d.income-total-reserved)}</h2>Antes de cuotas y otros gastos</div>`}
+        <button class="primary-btn" type="submit">${d.step===3?"Guardar mi plan":"Continuar"}</button>
+        ${d.step>1?'<button class="ghost-btn" type="button" data-action="plan-prev">← Volver</button>':""}
+      </form></div>`;
+  }
+
+  planRead(form){
+    const d=this.ui.guide, data=new FormData(form);
+    if(d.step===1){ d.income=Math.round(Number(data.get("income"))*100); d.day=Number(data.get("payday")); }
+    if(d.step===2) d.items.forEach((e,i)=>{e.cents=Math.round(Number(data.get("sum"+i))*100);e.day=Number(data.get("day"+i));});
+    if(d.step===3) d.rate=Number(data.get("rate"));
+  }
+
+  planNext(form){
+    this.planRead(form);
+    const d=this.ui.guide;
+    if(d.step<3){d.step++;window.scrollTo(0,0);this.render();return;}
+    const {settings}=this.state;
+    const expenses=d.items.filter(i=>i.cents>0);
+    const entries=d.income?[{key:"income",type:"income",label:"Sueldo",day:d.day,cents:d.income},...expenses]:expenses;
+    const fixed=expenses.reduce((v,e)=>v+e.cents,0);
+    const links=settings.monthPlan?.links||{};
+    this.ui.guide=null;
+    this.ui.view="dashboard";
+    history.replaceState({view:"dashboard"},"","#dashboard");
+    this.updateSettings({monthPlan:{entries,rate:d.rate,currency:settings.currency,links},
+      salaryPlan:{currency:settings.currency,income:d.income,fixed},guideSkipped:true},"Plan mensual guardado");
+    window.scrollTo(0,0);
+  }
+
+  planSummary(){
+    const {settings,movements}=this.state;
+    const plan=settings.monthPlan;
+    if(!plan || plan.currency!==settings.currency || !plan.entries.length)
+      return settings.guideSkipped?"":'<button class="ghost-btn" data-action="plan-start">Organizar mi mes →</button>';
+    const p=getPrediction(movements,settings);
+    const rows=p.planRows||[];
+    const next=rows.filter(e=>!e.done).sort((a,b)=>a.date.localeCompare(b.date));
+    const fmt=n=>money(n,settings.currency);
+    const reserve=(settings.salaryPlan?.income||0)*plan.rate/10000;
+    const free=p.monthlyIncome-p.accumulated-p.recurringPendingTotal-reserve;
+    return `<section class="card" style="padding:16px">
+      <div class="section-head"><strong>Plan del mes</strong><button class="ghost-btn small" data-action="plan-start">Editar</button></div>
+      <h2>${fmt(free)} libres previstos</h2>
+      <details><summary style="padding:10px 0">${next.length?next.length+" por confirmar":"Todo confirmado"} · Ahorro ${fmt(reserve)}</summary>
+      ${next.map(e=>`<div class="section-head" style="flex-wrap:wrap;padding:8px 0">
+        <span>${String(e.label).replaceAll("&","&amp;").replaceAll("<","&lt;")} · ${fmt(e.amount)} ${e.day?" · "+formatDate(e.date):""}</span>
+        <button class="ghost-btn small" data-action="plan-confirm" data-index="${rows.indexOf(e)}" data-month="${e.date.slice(0,7)}">${e.possible?"Vincular registro":e.type==="income"?"Ya cobré":"Ya pagué"}</button>
+      </div>`).join("")}</details></section>`;
+  }
+
+  planConfirm(button){
+    const {settings,movements}=this.state;
+    const row=getPrediction(movements,settings).planRows[Number(button.dataset.index)];
+    if(!row||row.done||button.dataset.month!==todayISO().slice(0,7)) return this.render();
+    if(row.possible){
+      if(!confirm("¿Usar el movimiento de "+money(row.possible.amount,settings.currency)+" del "+formatDate(row.possible.date)+"?")) return;
+      settings.monthPlan.links[row.id]=row.possible.id;
+    } else {
+      const time=new Date().toISOString();
+      movements.unshift({id:row.id,type:row.type,amount:row.amount,category:row.type==="income"?"":row.label,
+        description:row.label,date:todayISO(),paymentMethod:"",recurring:{enabled:false},createdAt:time,updatedAt:time});
+    }
+    this.updateSettings({monthPlan:settings.monthPlan},"Confirmado");
+  }
+
   renderView(viewState) {
+    if(this.ui.guide) return this.planGuide();
     if(this.ui.view==="salary") return this.salaryPanel();
     if(this.ui.view==="week") return this.weeklyPanel();
     if(this.ui.view==="directory") return this.directoryPanel();
@@ -768,8 +886,8 @@ export class App {
     if (this.ui.view === "budget") return BudgetPanel({ state: viewState });
     if (this.ui.view === "prediction") return PredictionPanel({ state: viewState });
     if (this.ui.view === "history") return MonthlyHistoryPanel({ state: viewState });
-    if (this.ui.view === "settings") return SettingsPanel({ state: viewState });
-    return Dashboard({state:viewState});
+    if (this.ui.view === "settings") return '<button class="ghost-btn" data-action="plan-start">Mi plan mensual →</button>' + SettingsPanel({ state: viewState });
+    return this.planSummary()+Dashboard({state:viewState});
   }
 
   renderBottomNav() {
@@ -866,6 +984,19 @@ export class App {
 
     if (["pay-card","settle-card","remove-card","remove-plan","undo-card"].includes(action)) return this.cardAction(action,Number(button.dataset.index));
     const actions = {
+      "plan-start":()=>this.planStart(),
+      "plan-skip":()=>{this.ui.guide=null;this.updateSettings({guideSkipped:true});},
+      "plan-prev":()=>{this.planRead(button.form);this.ui.guide.step--;this.render();},
+      "plan-rate":()=>{this.ui.guide.rate=Number(button.dataset.rate);this.render();},
+      "plan-confirm":()=>this.planConfirm(button),
+      "plan-item":()=>{
+        this.planRead(button.form);
+        const items=this.ui.guide.items, label=button.dataset.label;
+        const index=items.findIndex(e=>e.label===label);
+        if(index>=0) items.splice(index,1);
+        else items.push({label,type:"expense",key:label,cents:0,day:0});
+        this.render();
+      },
       "open-directory": () => {
         this.ui.radarDraft={amount:this.root.querySelector("#radar-amount").value,method:this.root.querySelector("#radar-method").value};
         this.navigate("directory");
@@ -907,6 +1038,7 @@ export class App {
     event.preventDefault();
     const form = event.target;
     const type = form.dataset.form;
+    if(type==="plan-guide") return this.planNext(form);
     if(type==="salary"){
       const cents=k=>Math.round(Number(form.elements[k].value)*100);
       this.updateSettings({salaryPlan:{currency:this.state.settings.currency,income:cents("income"),fixed:cents("fixed")}},"Guardado");
@@ -962,6 +1094,14 @@ export class App {
   }
 
   handleInput(event) {
+    if(event.target.form?.dataset.form==="plan-guide"){
+      if(event.target.name==="rate"){
+        this.planRead(event.target.form);
+        const d=this.ui.guide;
+        this.root.querySelector("#plan-out").textContent=money((d.income-Math.round(d.income*d.rate/100)-d.items.reduce((s,e)=>s+e.cents,0))/100,this.state.settings.currency);
+      }
+      return;
+    }
     if(["week-amount","week-method"].includes(event.target.id)){
       const input=this.root.querySelector("#week-amount");
       const method=this.root.querySelector("#week-method").value;
@@ -1004,11 +1144,19 @@ export class App {
     this.state = loadState();
     this.ui.localOnly = true;
     this.ui.showAuth = false;
+    this.offerPlan();
+  }
+
+  offerPlan(){
+    this.ui.guide=null;
+    const {settings,movements}=this.state;
+    if(!settings.monthPlan&&!settings.guideSkipped&&!settings.salaryPlan&&!settings.plans?.length&&!movements.length&&this.ui.view==="dashboard") return this.planStart();
     this.render();
   }
 
   showAuth() {
     this.ui.radarDraft=null;
+    this.ui.guide=null;
     this.ui.weekAmount=undefined;
     this.ui.localOnly = false;
     this.ui.showAuth = true;
@@ -1040,7 +1188,7 @@ export class App {
       this.ui.localOnly = false;
       this.ui.cloudSync = "synced";
       this.ui.toast = "";
-      this.render();
+      this.offerPlan();
     } catch (error) {
       this.ui.cloudSync = "error";
       this.toast(error.message || "No se pudo entrar");
@@ -1049,6 +1197,7 @@ export class App {
   }
 
   signOut() {
+    this.ui.guide=null;
     this.ui.weekAmount=undefined;
     cloudSignOut();
     this.ui.radarDraft=null;
