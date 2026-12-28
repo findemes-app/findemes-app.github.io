@@ -83,7 +83,8 @@ export class App {
         currentMonth=next; this.render();
       }
     };
-    window.addEventListener("focus",roll);
+    window.addEventListener("focus",()=>{roll();this.refreshBenefits();});
+    window.setInterval(()=>{if(!document.hidden&&this.root.querySelector("#benefit-status"))this.refreshBenefits();},60000);
     window.setInterval(roll,60000);
     window.addEventListener("popstate", () => this.applyHistoryState());
     const token=loadCloudSession();
@@ -206,6 +207,7 @@ export class App {
     }
     const panel=this.root.querySelector("#radar-live");
     if(panel) this.loadRadarLinks(panel);
+    if(this.root.querySelector("#benefit-status"))this.refreshBenefits();
   }
 
   renderCloudBar() {
@@ -655,53 +657,7 @@ export class App {
 
   modoDirectory(today,live) {
     const key="findemes-modo-public-v1";
-    let snapshot={date:"2026-12-25",rows:[
-      ["Jumbo", "jumbo-noviembre26", "2027-03-28"],
-      ["ChangoMás", "changomas-noviembre26", "2027-03-31"],
-      ["DIA", "superdia-noviembre26", "2027-03-28"],
-      ["Makro", "makro-noviembre26", "2027-03-28"],
-      ["Transporte", "transportevqrinterior-nov26", "2027-01-31"],
-      ["Disco", "disco-noviembre26", "2027-03-31"],
-      ["La Anónima", "laanonima-noviembre26", "2027-04-30"],
-      ["COTO", "coto-noviembre26", "2027-02-28"],
-      ["Mayorista Nini", "mayoristanini-nov26", "2027-03-31"],
-      ["MasGo", "masgo-nov26", "2027-03-31"],
-      ["Farmacias", "10off-farmacias-jubilados-tdbna-abr24", "2027-02-20"],
-      ["Transporte", "20-transportevqr-macro-jun26", "2027-03-31"],
-      ["Arredo", "arredo-usuariosinterior-dic26", "2026-12-31"],
-      ["Combustibles WICO", "combustibles-wico-nov26", "2027-07-31"],
-      ["Diarco Pueblo", "diarcopueblo-pdv-nov26", "2027-02-28"],
-      ["EXTY", "exty-sep26", "2027-07-30"],
-      ["Mercado Municipal", "25-mercado-municipal-idt-supervielle-dic26", "2027-05-31"],
-      ["Supermercados", "30-corrientes-supermercados-ene26", "2027-03-31"],
-      ["Mercado Municipal", "20-mercado-municipal-rm-supervielle-dic26", "2027-05-31"],
-      ["Supermercados Almacor", "almacor-nov26", "2027-02-28"],
-      ["Americars", "americars-jun26", "2027-03-31"],
-      ["47 Street", "47street-nov26", "2027-07-31"],
-      ["Plataforma10", "plataforma10-dic26", "2027-03-31"],
-      ["Farmacias Vilela", "farmacia-vilela-oct26", "2027-03-31"],
-      ["Mizuno", "mizuno-dic26", "2027-03-31"],
-      ["BedTime", "bedtime-dic26", "2027-04-04"],
-      ["Openfarma", "openfarma-dic26", "2027-03-31"],
-      ["Under Armour", "underarmour-dic26", "2027-03-31"],
-      ["Almundo", "almundo-dic26", "2027-06-30"],
-      ["Viaja+", "6csi-vuelos-viajes-bna-viajes-jul26", "2026-12-30"],
-      ["Farmacity", "3-farmacity-bna-dic26", "2027-01-31"],
-      ["Comercios adheridos", "18-electro-navidad-galicia-dic26", "2026-12-31"],
-      ["Tienda Credicoop", "18-tiendacredicoop-credicoop-dic26", "2026-12-31"],
-      ["Farmacity", "6-farmacity-bna-dic26", "2027-01-31"],
-      ["Frávega", "9-fravega-icbc-jul26", "2027-03-31"],
-      ["Viaja+", "3csi-vuelos-bna-viajes-jul26", "2026-12-30"],
-      ["Viaja+", "9csi-vuelos-viajes-bna-viajes-jul26", "2026-12-30"],
-      ["Viaja+", "9csi-vuelos-bna-viajes-jul26", "2026-12-30"],
-      ["Viaja+", "3csi-vuelos-viajes-bna-viajes-jul26", "2026-12-30"],
-      ["Tienda Nova", "30off-tiendanova-comafi-unico-nov26", "2027-04-30"],
-      ["Granja Benedetti", "granja-benedetti-nov26", "2027-03-31"],
-      ["Paco Garcia", "pacogarcia-dic26", "2026-12-31"],
-      ["Showsport", "showsport-nov26", "2027-03-31"],
-      ["YPF", "30off-ypf4-macroselecta-jun26", "2027-04-30"],
-      ["Farmacity", "10off-farmacity-macro-nov26", "2027-05-31"]
-    ]};
+    let snapshot={"date": "2026-12-28", "rows": [["Jumbo", "jumbo-noviembre26", "2027-03-28"], ["ChangoMás", "changomas-noviembre26", "2027-03-31"], ["DIA", "superdia-noviembre26", "2027-03-28"], ["Makro", "makro-noviembre26", "2027-03-28"], ["Transporte", "transportevqrinterior-nov26", "2027-01-31"], ["Disco", "disco-noviembre26", "2027-03-31"], ["La Anónima", "laanonima-noviembre26", "2027-04-30"], ["COTO", "coto-noviembre26", "2027-02-28"], ["Mayorista Nini", "mayoristanini-nov26", "2027-03-31"], ["MasGo", "masgo-nov26", "2027-03-31"], ["Farmacias", "10off-farmacias-jubilados-tdbna-abr24", "2027-02-20"], ["Transporte", "20-transportevqr-macro-jun26", "2027-03-31"], ["Arredo", "arredo-usuariosinterior-dic26", "2026-12-31"], ["Combustibles WICO", "combustibles-wico-nov26", "2027-07-31"], ["Diarco Pueblo", "diarcopueblo-pdv-nov26", "2027-02-28"], ["EXTY", "exty-sep26", "2027-07-30"], ["Mercado Municipal", "25-mercado-municipal-idt-supervielle-dic26", "2027-05-31"], ["Supermercados", "30-corrientes-supermercados-ene26", "2027-03-31"], ["Mercado Municipal", "20-mercado-municipal-rm-supervielle-dic26", "2027-05-31"], ["Supermercados Almacor", "almacor-nov26", "2027-02-28"], ["Americars", "americars-jun26", "2027-03-31"], ["47 Street", "47street-nov26", "2027-07-31"], ["Plataforma10", "plataforma10-dic26", "2027-03-31"], ["Farmacias Vilela", "farmacia-vilela-oct26", "2027-03-31"], ["Mizuno", "mizuno-dic26", "2027-03-31"], ["BedTime", "bedtime-dic26", "2027-04-04"], ["Openfarma", "openfarma-dic26", "2027-03-31"], ["Under Armour", "underarmour-dic26", "2027-03-31"], ["Vacalin", "vacalin-nov26", "2027-04-28"], ["Viaja+", "6csi-vuelos-viajes-bna-viajes-jul26", "2026-12-30"], ["Farmacity", "3-farmacity-bna-dic26", "2027-01-31"], ["Tienda Credicoop", "18-tiendacredicoop-credicoop-dic26", "2026-12-31"], ["Farmacity", "6-farmacity-bna-dic26", "2027-01-31"], ["Frávega", "9-fravega-icbc-jul26", "2027-03-31"], ["Viaja+", "3csi-vuelos-bna-viajes-jul26", "2026-12-30"], ["Viaja+", "9csi-vuelos-viajes-bna-viajes-jul26", "2026-12-30"], ["Viaja+", "9csi-vuelos-bna-viajes-jul26", "2026-12-30"], ["Viaja+", "3csi-vuelos-viajes-bna-viajes-jul26", "2026-12-30"], ["Prestigio", "9csi-supervielle-prestigio-dic26", "2027-06-30"], ["Tienda Nova", "30off-tiendanova-comafi-unico-nov26", "2027-04-30"], ["Granja Benedetti", "granja-benedetti-nov26", "2027-03-31"], ["Paco Garcia", "pacogarcia-dic26", "2026-12-31"], ["Showsport", "showsport-nov26", "2027-03-31"], ["YPF", "30off-ypf4-macroselecta-jun26", "2027-04-30"], ["Farmacity", "10off-farmacity-macro-nov26", "2027-05-31"]]};
     try {
       const previous=JSON.parse(localStorage.getItem(key)||"null");
       if(previous?.date>snapshot.date && previous.date<=today && Array.isArray(previous.rows)) snapshot=previous;
@@ -720,23 +676,8 @@ export class App {
 
   async loadRadarLinks(panel) {
     try {
-      let feed;
-      try {
-      const previous=this.radarCache;
-      if(!previous || Date.now()-previous.at>600000) {
-        const response=await fetch("https://raw.githubusercontent.com/findemes-app/findemes-app.github.io/radar-data/radar.json",{
-          cache:"no-store",credentials:"omit",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(12000)
-        });
-        if(!response.ok) throw Error();
-        this.radarCache={at:Date.now(),data:await response.json()};
-      }
-      feed=this.radarCache.data;
-      const updated=feed.updated;
-      const age=Date.now()-Date.parse(updated);
-      if(!Number.isFinite(age)||age>36*3600000||age< -300000) throw Error();
-      } catch {
-        feed={updated:null,candidates:[],failed:["MODO","Cuenta DNI"]};
-      }
+      await this.fetchRadar();
+      const feed=this.radarFeed()||{updated:null,candidates:[],failed:["MODO","Cuenta DNI"]};
       if(!panel.isConnected) return;
       const {updated,candidates,failed}=feed;
       const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Argentina/Buenos_Aires"}).format(new Date());
@@ -748,6 +689,10 @@ export class App {
         rows:modeRows.map(r=>[r.name,r.url.split("/").pop(),r.end])
       });
       const links=[...directory,...candidates.filter(r=>r.source==="Cuenta DNI")];
+      const norm=v=>String(v).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+      const recent=this.state.movements.filter(m=>m.type==="expense").sort((a,b)=>b.date.localeCompare(a.date)).slice(0,80).map(m=>norm(m.description));
+      const affinity=r=>recent.filter(t=>norm(r.name).length>=3&&t.includes(norm(r.name))).length;
+      links.sort((a,b)=>affinity(b)-affinity(a));
       const list=document.createElement("div");
       const sources=["MODO","Cuenta DNI"];
       let count=0;
@@ -763,7 +708,7 @@ export class App {
             : /^https:\/\/www\.bancoprovincia\.com\.ar\/cuentadni\/contenidos\/cdniBeneficios\/detalle\/[a-z0-9_]+$/;
           if(!allowed.test(row.url)|| (row.end && row.end<today)) continue;
           const link=document.createElement("a");
-          link.textContent=row.name.slice(0,100)+" ↗";
+          link.textContent=row.name.slice(0,100)+(affinity(row)?" · Frecuente":"")+" ↗";
           link.href=row.url;
           link.target="_blank";
           link.rel="noopener noreferrer";
@@ -779,11 +724,12 @@ export class App {
           warning.textContent="Sin actualización diaria. Estos enlaces pueden haber cambiado.";
           title.after(warning);
         }
+        if(this.state.settings.pilotMethod==="modo"&&source==="MODO")group.open=true;
         count+=size;
         list.append(group);
       }
       const note=document.createElement("small");
-      note.textContent="Consulta automática del "+new Date(updated).toLocaleDateString("es-AR",{timeZone:"America/Argentina/Buenos_Aires"})+".";
+      note.textContent="Consulta del "+new Date(updated).toLocaleDateString("es-AR",{timeZone:"America/Argentina/Buenos_Aires"})+".";
       const search=document.createElement("input");
       search.type="search";
       search.placeholder="Buscar comercio";
@@ -814,19 +760,19 @@ export class App {
   }
 
   radarPanel() {
+    const methods=this.radarMethods();
+    const preferred=this.state.settings.pilotMethod;
     return `<div class="page-head"><h1>Beneficios</h1>
       <button class="ghost-btn small" data-nav="week">Tu semana →</button></div>
       <div class="overview" style="grid-template-columns:minmax(0,1fr);max-width:660px;width:100%;margin:auto">
         <section class="fd-box">
-          <label>¿Cuánto vas a gastar en el súper? (ARS)
-            <input id="radar-amount" type="number" inputmode="decimal" step="0.01" min="0.01" max="999999999" placeholder="Ingresá un importe"></label>
+          <label>Compra en el súper · ARS
+            <input id="radar-amount" type="number" inputmode="decimal" step="0.01" min="0.01" max="999999999" placeholder="Importe elegible"></label>
           <label>¿Cómo pagás?
-            <select id="radar-method"><option value="">Todos los medios</option>
-              <option value="credit">Crédito Banco Provincia</option>
-              <option value="dni">Cuenta DNI · dinero en cuenta</option>
-              <option value="nfc">Cuenta DNI · Visa crédito NFC</option>
+            <select id="radar-method">${Object.entries(methods).map(([key,name])=>`<option value="${key}" ${key===preferred?"selected":""}>${name}</option>`).join("")}
             </select></label>
-          <div id="radar-results" aria-live="polite" style="display:grid;gap:14px">${this.radarResults()}</div>
+          <div id="radar-results" aria-live="polite" style="display:grid;gap:14px">Consultando…</div>
+          <small id="benefit-status"></small>
           
           <button data-action="open-directory">Buscar comercios →</button>
         </section>
@@ -852,42 +798,98 @@ export class App {
     const amount=Math.round(Number(value)*100);
     if(value!=="" && (!Number.isSafeInteger(amount)||amount<=0||amount>99999999900)) return "<p>Revisá el importe.</p>";
     const fmt=n=>(n/100).toLocaleString("es-AR",{style:"currency",currency:"ARS",minimumFractionDigits:n%100?2:0});
+    if(method==="modo")return this.modoAccess();
     const matches=this.rankedOffers(amount,method,today);
-    if(!matches.length) return "<p>Sin ofertas verificadas.</p>";
-    return matches.map((o,i)=>{
+    if(!matches.length)return '<p>Sin descuentos calculables para este medio en los próximos 7 días.</p><a style="color:var(--primary)" href="https://www.bancoprovincia.com.ar/" target="_blank" rel="noopener noreferrer">Consultar Banco Provincia ↗</a>';
+    const eligible=matches.filter(o=>!amount||o.saving);
+    const shown=eligible.length?eligible:matches.sort((a,b)=>a.min-b.min).slice(0,1);
+    return shown.map((o,i)=>{
       const when=o.date===today?"Hoy":parseLocalDate(o.date).toLocaleDateString("es-AR",{weekday:"long",day:"numeric",month:"short"});
       const title=!amount?o.rate+"% de ahorro":!o.saving?"Mínimo "+fmt(o.min*100):"Podrías ahorrar "+fmt(o.saving);
       return `<article style="border:1px solid var(--line);border-radius:18px;overflow:hidden">
         <div style="padding:16px;background:${i===0?"#075543;color:white":"var(--surface-soft)"}">
-          <div style="text-transform:capitalize">${when} · ${o.name}</div>
+          <div style="text-transform:capitalize">${when} · ${o.name}${o.visits>=2?" · Frecuente":""}</div>
           <strong style="display:block;font-size:1.22rem;margin:6px 0">${title}</strong>
-          ${amount?o.rate+"% de descuento":""}
+          <div style="font-size:.84rem">${o.medium}${amount?" · "+o.rate+"%":""}${o.limit?" · Tope "+fmt(o.limit*100):""}</div>
         </div>
         <details style="padding:14px"><summary>Cómo aprovecharlo</summary>
           ${o.saving?`<b>Costo estimado: ${fmt(amount-o.saving)}</b>`:""}
-          <p>${o.how}</p>
-          <small>${o.limit?"Tope por compra: "+fmt(o.limit*100)+".":""} ${o.min?"Desde "+fmt(o.min*100)+".":""}</small>
+          <p>${o.how} Calculado sobre productos incluidos y con el tope disponible.</p>
+          <small>${o.limit?"Tope por persona ese día: "+fmt(o.limit*100)+".":""} ${o.min?"Desde "+fmt(o.min*100)+".":""}</small>
           <a style="color:var(--primary)" href="${o.url}" target="_blank" rel="noopener noreferrer">Condiciones ↗</a>
         </details></article>`;
     }).join("");
   }
 
-  rankedOffers(amount,method,today) {
-    const base="https://www.bancoprovincia.com.ar/";
-    const detail=base+"cuentadni/contenidos/cdniBeneficios/detalle/";
-    // Fechas habilitadas individualmente. No extrapolar al mes siguiente.
-    const offers=[
-      {date:"2026-12-26",name:"Día, Carrefour, ChangoMás y La Anónima",rate:25,limit:20000,min:0,
-       methods:["credit","nfc"],how:"Banco Provincia · Visa o Mastercard crédito en un pago. Solo alimentos minoristas en locales adheridos de CABA y provincia de Buenos Aires. Tarjeta física o Cuenta DNI. NFC solo con Visa en Android.",
-       url:base+"mvc/web/beneficios_supermercados"},
-      {date:"2026-12-28",name:"Día",rate:20,min:0,methods:["nfc"],
-       how:"Presencial con Visa crédito de Banco Provincia en Cuenta DNI por NFC en Android. Sin tope.",url:detail+"dia"},
-      {date:"2026-12-30",name:"Carrefour",rate:10,min:20000,methods:["dni"],
-       how:"En caja con dinero en cuenta, QR de Cuenta DNI o Clave DNI. Excluye compras online y otras billeteras. Sin tope.",url:detail+"carrefour"}
-    ];
-    return offers.filter(o=>o.date>=today && (!method||o.methods.includes(method)))
-      .map(o=>({...o,saving:amount<o.min*100?0:Math.min(Math.round(amount*o.rate/100),(o.limit??Infinity)*100)}))
-      .sort((a,b)=>b.saving-a.saving||a.date.localeCompare(b.date));
+  radarMethods(){
+    const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+    return {"":"Comparar todos",dni:"Cuenta DNI · dinero en cuenta",...ios?{}:{nfc:"Cuenta DNI · Visa NFC en Android"},credit:"Crédito Banco Provincia",modo:"MODO · consultar comercios"};
+  }
+
+  radarFeed(){
+    const feed=this.radarCache?.data;
+    const age=Date.now()-Date.parse(feed?.updated);
+    return age>=-300000&&age<=36*3600000&&Array.isArray(feed?.candidates)&&Array.isArray(feed?.failed)?feed:null;
+  }
+
+  async fetchRadar(){
+    if(this.radarFeed()&&Date.now()-this.radarCache.at<600000)return;
+    if(this.radarRequest)return this.radarRequest;
+    this.radarRequest=(async()=>{
+      try{
+        const r=await fetch("https://raw.githubusercontent.com/findemes-app/findemes-app.github.io/radar-data/radar.json",{
+          cache:"no-store",credentials:"omit",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(12000)
+        });
+        if(!r.ok)throw Error();
+        const data=await r.json();
+        this.radarCache={at:Date.now(),data};
+      }catch{this.radarCache=null;}
+      finally{this.radarRequest=null;}
+    })();
+    return this.radarRequest;
+  }
+
+  async refreshBenefits(){
+    const input=this.root.querySelector("#radar-amount,#week-amount");
+    if(!input)return;
+    await this.fetchRadar();
+    if(!input.isConnected)return;
+    const status=this.root.querySelector("#benefit-status");
+    const feed=this.radarFeed();
+    if(status)status.textContent=!feed?"Sin catálogo reciente. Consultá los enlaces oficiales.":
+      "Consulta "+new Date(feed.updated).toLocaleString("es-AR",{timeZone:"America/Argentina/Buenos_Aires",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})+
+      (feed.failed.length?" · Sin actualizar: "+feed.failed.join(", "):"")+(feed.review?.length?" · Hay condiciones en revisión":"");
+    this.handleInput({target:input});
+  }
+
+  rankedOffers(amount,method,today){
+    const feed=this.radarFeed();
+    if(!Array.isArray(feed?.offers)||feed.failed.includes("Cuenta DNI"))return [];
+    const end=new Date(Date.parse(today)+6*86400000).toISOString().slice(0,10);
+    const methods=this.radarMethods();
+    const esc=v=>v.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
+    const normalize=v=>String(v).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]/g,"");
+    const recent=this.state.movements.filter(m=>m.type==="expense"&&m.category==="Supermercado"&&m.date<=today&&Date.parse(today)-Date.parse(m.date)<=90*86400000).map(m=>normalize(m.description));
+    const visits=o=>recent.filter(v=>normalize(o.name).length>=3&&v.includes(normalize(o.name))).length;
+    const matches=feed.offers.filter(o=>o&&typeof o.name==="string"&&typeof o.how==="string"&&
+      typeof o.url==="string"&&/^https:\/\/www\.bancoprovincia\.com\.ar\/cuentadni\/contenidos\/cdniBeneficios\/detalle\/[a-z0-9_]+$/.test(o.url)&&
+      typeof o.date==="string"&&/^\d{4}-\d\d-\d\d$/.test(o.date)&&o.date>=today&&o.date<=end&&
+      [o.rate,o.limit,o.min].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=999999999)&&o.rate>0&&o.rate<=100&&
+      Array.isArray(o.methods)&&o.methods.length===1&&["nfc","dni","credit"].includes(o.methods[0])&&Object.hasOwn(methods,o.methods[0])&&(!method||o.methods.includes(method)))
+      .map(o=>({...o,name:esc(o.name),visits:visits(o),how:esc(o.how),medium:methods[o.methods[0]],saving:amount<o.min*100?0:Math.min(Math.round(amount*o.rate/100),o.limit?o.limit*100:Infinity)}))
+      .sort((a,b)=>amount?b.saving-a.saving||b.visits-a.visits||a.date.localeCompare(b.date):a.date.localeCompare(b.date)||b.visits-a.visits||b.rate-a.rate);
+    const grouped=new Map();
+    for(const row of matches){
+      const id=[row.date,row.url,row.rate,row.limit,row.min].join("|");
+      const first=grouped.get(id);
+      if(!first)grouped.set(id,row);
+      else if(first.medium!==row.medium){first.medium+=" o "+row.medium;first.how+=" "+row.how;}
+    }
+    return [...grouped.values()];
+  }
+
+  modoAccess(){
+    return '<p>MODO · Verificá tu banco, el día y el tope en la promoción.</p><a style="color:var(--primary)" href="https://www.modo.com.ar/promos" target="_blank" rel="noopener noreferrer">Abrir MODO ↗</a>';
   }
 
   weeklyPlan(now=new Date()){
@@ -911,8 +913,9 @@ export class App {
 
   weeklyTip(plan,amount,method){
     const fmt=n=>(n/100).toLocaleString("es-AR",{style:"currency",currency:"ARS",minimumFractionDigits:n%100?2:0});
+    if(method==="modo")return this.modoAccess();
     const options=this.rankedOffers(amount,method,plan.today).filter(o=>o.date<=plan.end);
-    if(!options.length) return "<p>Sin ofertas esta semana.</p>";
+    if(!options.length) return "<p>Sin ofertas calculables para este medio esta semana.</p>";
     if(!amount) return "<p>Ingresá el importe que pensás gastar para comparar los días disponibles.</p>";
     const best=options[0];
     if(!best.saving) return "<p>La compra no alcanza el mínimo de las promociones disponibles.</p>";
@@ -921,8 +924,8 @@ export class App {
       <div>Podrías ahorrar</div><strong style="display:block;font-size:1.9rem;margin:5px 0">${fmt(best.saving)}</strong>
       <div style="margin-bottom:6px">En una compra de ${fmt(amount)}</div>
       <b style="text-transform:capitalize">${when}</b> · ${best.name}
-      <div style="margin-top:8px">${best.rate}% · Costo estimado ${fmt(amount-best.saving)}</div>
-      </div><p>${best.how}</p>
+      <div>${best.medium}</div><div style="margin-top:8px">${best.rate}% · Costo estimado ${fmt(amount-best.saving)}</div>
+      </div><p>${best.how} ${best.limit?"Tope por día y persona: "+fmt(best.limit*100)+".":""} Estimado sobre productos incluidos y con el tope disponible.</p>
       <a href="${best.url}" target="_blank" rel="noopener noreferrer" style="color:var(--primary)">Ver condiciones del banco ↗</a>`;
   }
 
@@ -934,7 +937,7 @@ export class App {
     const late=plan.due.filter(r=>r.date<plan.today);
     const upcoming=plan.due.filter(r=>r.date>=plan.today);
     const estimate=this.ui.weekAmount ?? plan.typical;
-    const methods={"":"Comparar todos","credit":"Crédito Banco Provincia","dni":"Cuenta DNI · dinero en cuenta","nfc":"Cuenta DNI · Visa crédito NFC"};
+    const methods=this.radarMethods();
     const method=Object.hasOwn(methods,settings.pilotMethod)?settings.pilotMethod:"";
     const escape=v=>String(v).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll('"',"&quot;");
     return `<div class="page-head"><h1>Tu semana</h1><button class="ghost-btn small" data-nav="dashboard">Inicio</button></div>
@@ -948,9 +951,10 @@ export class App {
       <section class="fd-box">
         <h2>¿Cuándo te conviene ir al súper?</h2>
         <div id="week-tip" aria-live="polite" style="display:grid;gap:10px">${this.weeklyTip(plan,estimate,method)}</div>
+        <small id="benefit-status"></small>
         <details ${estimate?"":"open"}><summary style="cursor:pointer;color:var(--primary);font-weight:650;padding:8px 0">${estimate?"Cambiar importe o medio de pago":"Configurar compra"}</summary>
         <label>Compra prevista en pesos
-          <input id="week-amount" type="number" min="0.01" max="999999999" step="0.01" inputmode="decimal" placeholder="Ingresá un importe" value="${estimate?estimate/100:""}"></label>
+          <input id="week-amount" type="number" min="0.01" max="999999999" step="0.01" inputmode="decimal" placeholder="Importe elegible" value="${estimate?estimate/100:""}"></label>
         
         <label>Medio de pago
           <select id="week-method">${Object.entries(methods).map(([key,name])=>`<option value="${key}" ${key===method?"selected":""}>${name}</option>`).join("")}</select></label>
@@ -1393,7 +1397,15 @@ export class App {
   }
 
   handleChange(event) {
+    if(event.target.id==="radar-method"){
+      this.ui.radarDraft={amount:this.root.querySelector("#radar-amount").value,method:event.target.value};
+      this.state.settings.pilotMethod=event.target.value;
+      this.handleInput(event);
+      this.persist("Medio guardado");
+      return;
+    }
     if(event.target.id==="week-method"){
+      if(this.ui.radarDraft)this.ui.radarDraft.method=event.target.value;
       this.state.settings.pilotMethod=event.target.value;
       const input=this.root.querySelector("#week-amount");
       const amount=input.value;
@@ -1444,6 +1456,7 @@ export class App {
     }
     if (["radar-amount","radar-method"].includes(event.target.id)) {
       const input=this.root.querySelector("#radar-amount");
+      this.ui.radarDraft={amount:input.value,method:this.root.querySelector("#radar-method").value};
       this.root.querySelector("#radar-results").innerHTML=input.validity.valid
         ? this.radarResults(input.value,this.root.querySelector("#radar-method").value)
         : "<p>Revisá el importe en pesos.</p>";
