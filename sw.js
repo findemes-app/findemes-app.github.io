@@ -1,4 +1,4 @@
-const CACHE_NAME = "findemes-v20";
+const CACHE_NAME = "findemes-v21";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -62,5 +62,23 @@ self.addEventListener("fetch", event=>{
     } catch {
       return await cache.match(req) || (req.mode==="navigate" ? await cache.match("./index.html") : Response.error());
     }
+  })());
+});
+
+self.addEventListener("push",event=>{
+  event.waitUntil(self.registration.showNotification("Fin de Mes",{
+    body:"Tenés un vencimiento cerca. Revisá tu plan mensual.",
+    tag:"fd-vencimientos",icon:"./icon-192.png"
+  }));
+});
+self.addEventListener("notificationclick",event=>{
+  event.notification.close();
+  event.waitUntil((async()=>{
+    const url=new URL("./#dashboard",self.registration.scope);
+    const windows=await self.clients.matchAll({type:"window"});
+    const app=windows.find(w=>new URL(w.url).pathname===url.pathname);
+    if(!app)return self.clients.openWindow(url.href);
+    await app.focus();
+    app.postMessage("fd-plan");
   })());
 });
