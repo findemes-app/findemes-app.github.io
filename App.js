@@ -88,6 +88,9 @@ export class App {
     window.setInterval(()=>{if(!document.hidden&&this.root.querySelector("#benefit-status"))this.refreshBenefits();},60000);
     window.setInterval(roll,60000);
     window.addEventListener("popstate", () => this.applyHistoryState());
+    window.addEventListener("online",()=>this.retryPending());
+    window.addEventListener("focus",()=>this.retryPending());
+    window.setInterval(()=>this.retryPending(),60000);
     const token=loadCloudSession();
     if(token) this.restoreCloudSession(token);
     document.title="FindeMes 2.0";
@@ -144,6 +147,7 @@ export class App {
       this.ui.cloudSession=session;
       this.ui.showAuth=false;
       this.ui.cloudSync="synced";
+      this.resumePending(session);
       this.offerPlan();
     } catch {
       this.ui.cloudSync="error";
@@ -188,7 +192,7 @@ export class App {
                     cloudReady: isCloudConfigured()
                   }
                 })
-              : `${this.ui.paydayNotice&&!this.ui.guide?this.paydayNotice():""}${this.renderCloudBar()}
+              : `${this.ui.paydayNotice&&!this.ui.guide?this.paydayNotice():""}<div id="fd-sync" style="display:contents">${this.syncStatus()}</div>${this.renderCloudBar()}
                 ${this.renderView(viewState)}`
           }
         </div>
@@ -214,8 +218,9 @@ export class App {
   renderCloudBar() {
     const connected = Boolean(this.ui.cloudSession && isCloudConfigured());
     const failed = connected && this.ui.cloudSync === "error";
+
     if (this.ui.view !== "settings") {
-      return failed ? `<button class="ghost-btn small" data-nav="settings" style="color:var(--danger)">Cambios sin sincronizar · Ver ajustes →</button>` : "";
+      return "";
     }
     const label = connected
       ? this.ui.cloudSync === "syncing"
@@ -1127,8 +1132,9 @@ export class App {
     if(plan && plan.currency!==s.currency || !plan && s.salaryPlan?.fixed) return;
     const today=todayISO(), month=today.slice(0,7);
     if(s.fixedSkip===month) return;
+    const skipped=s.fixedDismissed?.month===month?s.fixedDismissed.names:[];
     const index=date=>Number(date.slice(0,4))*12+Number(date.slice(5,7));
-    const norm=x=>String(x||"").trim().toLowerCase();
+    const norm=x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ");
     const blocked=new Set((plan?.entries||[]).map(e=>norm(e.label)));
     const linked=new Set(Object.values(plan?.links||{}));
     const groups=new Map();
@@ -1146,12 +1152,12 @@ export class App {
     }
     for(const [name,months] of groups){
       const i=months[0].length?0:1;
-      if(blocked.has(name)||months[i].length!==1||months[i+1].length!==1) continue;
+      if(skipped.includes(name)||blocked.has(name)||months[i].length!==1||months[i+1].length!==1) continue;
       const a=months[i][0],b=months[i+1][0];
       const day=Number(a.date.slice(-2)), prior=Number(b.date.slice(-2));
       if(a.date>today||a.category!==b.category||Math.abs(day-prior)>3||
         !(a.amount>0 && b.amount>0)||Math.abs(a.amount-b.amount)>b.amount*.15) continue;
-      return {label:a.description.trim(),day:day>=28?Math.max(day,prior):day,cents:Math.round(a.amount*100),paid:i===0?a.id:null};
+      return {name,label:a.description.trim(),day:day>=28?Math.max(day,prior):day,cents:Math.round(a.amount*100),paid:i===0?a.id:null};
     }
   }
 
@@ -1159,8 +1165,11 @@ export class App {
     const item=this.fixedCandidate();
     if(!item) return this.render();
     const month=todayISO().slice(0,7);
-    if(!accept) return this.updateSettings({fixedSkip:month},"Lo dejamos para otro mes");
     const s=this.state.settings;
+    if(!accept){
+      const names=s.fixedDismissed?.month===month?s.fixedDismissed.names:[];
+      return this.updateSettings({fixedDismissed:{month,names:[...names,item.name]}},"Listo");
+    }
     const plan=structuredClone(s.monthPlan||{entries:[],currency:s.currency,rate:0,links:{}});
     const key="auto-"+crypto.randomUUID();
     const {label,day,cents,paid}=item;
@@ -1171,18 +1180,18 @@ export class App {
     this.updateSettings({monthPlan:plan,salaryPlan:{...s.salaryPlan,currency:s.currency,income:s.salaryPlan?.income||0,fixed}},"Agendado cada mes");
   }
 
-  fixedNotice(){
+  fixedNotice(suggestionsOnly=false){
     const {settings,movements}=this.state;
     const today=todayISO();
-    const due=getPrediction(movements,settings).planRows.filter(e=>e.day&&e.type==="expense"&&!e.done&&!e.possible&&e.date>=today&&Number(e.date.slice(-2))-Number(today.slice(-2))<=3).sort((a,b)=>a.date.localeCompare(b.date))[0];
+    const due=!suggestionsOnly&&getPrediction(movements,settings).planRows.filter(e=>e.day&&e.type==="expense"&&!e.done&&!e.possible&&e.date>=today&&Number(e.date.slice(-2))-Number(today.slice(-2))<=3).sort((a,b)=>a.date.localeCompare(b.date))[0];
     const item=due||this.fixedCandidate();
     if(!item) return "";
     const label=String(item.label).replaceAll("&","&amp;").replaceAll("<","&lt;");
     const amount=money(item.cents/100,settings.currency);
     if(due) return `<button class="ghost-btn wide" data-action="fixed-open">${label} · ${amount} · ${due.date===today?"Hoy":formatDate(due.date)} →</button>`;
     return `<section class="card" style="padding:16px;overflow-wrap:anywhere">
-      <strong>¿Agendamos ${label} cada mes?</strong>
-      <p>${amount} · Día ${item.day} estimado</p>
+      <strong>¿${label} es un gasto fijo?</strong>
+      <p>${amount} · Cada mes, cerca del ${item.day}</p>
       <div class="fd-pair"><button class="primary-btn" data-action="fixed-add">Sí, agendar</button>
       <button class="ghost-btn" data-action="fixed-skip">Ahora no</button></div></section>`;
   }
@@ -1252,11 +1261,11 @@ export class App {
         <div class="fd-profile">
         ${[["week","repeat","Tu semana"],["budget","target","Presupuesto"],["salary","chart","Sueldo futuro"],["history","list","Historial mensual"],["prediction","chart","Proyección"]].map(([view,sym,label])=>`<button data-nav="${view}">${icon(sym)}${label}</button>`).join("")}
         </div>
-        ${fixed&&!fixed.includes("fixed-open")?fixed:""}
+        ${this.fixedNotice(true)}
         ${saving?`<div class="fd-feature">${saving}</div>`:""}
         ${Dashboard({state:{...viewState,showReport:true}})}`;
     }
-    const focus=fixed.includes("fixed-open")?fixed:pulse.includes('data-action="push"')?pulse:fixed||saving;
+    const focus=this.ui.paydayNotice?"":fixed.includes("fixed-open")?fixed:pulse.includes('data-action="push"')?pulse:fixed||saving;
     const intro=!viewState.movements.length&&!viewState.settings.monthPlan?
       '<button data-action="plan-start" class="fd-invite">Organizá tu mes <span>Armar mi plan →</span></button>':"";
     return Dashboard({state:viewState,extraReserve:pilot.total/100,highlight:focus||intro});
@@ -1348,6 +1357,8 @@ export class App {
 
     if (["pay-card","settle-card","remove-card","remove-plan","undo-card"].includes(action)) return this.cardAction(action,Number(button.dataset.index));
     const actions = {
+      "pending-export":()=>this.pendingAction(false),
+      "pending-clear":()=>this.pendingAction(true),
       "fixed-add":()=>this.fixedChoice(true),
       "fixed-skip":()=>this.fixedChoice(false),
       "show-all":()=>{this.ui.filters={...this.ui.filters,period:"all",category:"",paymentMethod:""};this.navigate("movements");},
@@ -1588,6 +1599,7 @@ export class App {
       this.ui.localOnly = false;
       this.ui.cloudSync = "synced";
       this.ui.toast = "";
+      this.resumePending(session);
       this.offerPlan();
       if(!remembered) this.toast("No se pudo guardar el acceso en este dispositivo.");
     } catch (error) {
@@ -1614,20 +1626,99 @@ export class App {
     this.render();
   }
 
-  async syncNow() {
-    if (!this.ui.cloudSession || !isCloudConfigured()) return;
-    try {
-      this.ui.cloudSync = "syncing";
-      this.render();
-      await saveRemoteState(this.ui.cloudSession, this.state);
-      this.ui.cloudSync = "synced";
-      this.toast("Datos sincronizados");
-      this.render();
-    } catch (error) {
-      this.ui.cloudSync = "error";
-      this.toast(error.message || "No se pudo sincronizar");
-      this.render();
+  // A separate journal for each account and editing session. Never replay a
+  // snapshot over a different server revision or silently combine two tabs.
+  resumePending(session){
+    const prefix="fd-pending-v1:"+session.user.id+":";
+    session.journal=prefix+crypto.randomUUID();
+    session.copies=[];
+    try{
+      for(const key of Object.keys(localStorage).filter(k=>k.startsWith(prefix))){
+        const raw=localStorage.getItem(key);
+        if(!raw) continue;
+        const copy=JSON.parse(raw);
+        if(copy.owner===session.user.id && Array.isArray(copy.data?.movements)&&copy.data.settings)
+          session.copies.push({key,raw,copy});
+      }
+    }catch{session.readError=true;return;}
+    const entry=session.copies[0];
+    if(session.copies.length!==1 || entry.copy.base!==session.revision)return;
+    session.copies=[];
+    this.state=normalizeState(entry.copy.data);
+    session.recovered=entry;
+    this.persist("Cambios recuperados");
+  }
+
+  syncStatus(){
+    const s=this.ui.cloudSession;
+    if(!s)return "";
+    let html=s.readError?'<p role="alert">No se pudo leer el respaldo local.</p>':"";
+    if(s.copies?.length)html+='<section class="card"><strong>Hay otra versión en este dispositivo</strong><p>Estás viendo la versión de la nube.</p><div class="fd-pair"><button data-action="pending-export">Descargar copia local</button><button data-action="pending-clear">Descartar copia</button></div></section>';
+    if(s.dirty && (this.ui.cloudSync==="error"||s.noBackup||!navigator.onLine)){
+      const msg=s.noBackup?"Sin respaldo local. No cierres la app.":s.conflict?"Hay otra versión en la nube. Reabrí para revisar la copia local.":"Guardado acá · falta sincronizar";
+      html+='<div class="fd-row" role="status"><span>'+msg+'</span>'+(s.conflict?'<button data-action="export-json">Exportar</button>':'<button data-action="sync-now">Reintentar</button>')+'</div>';
     }
+    return html;
+  }
+
+  pendingAction(remove){
+    const s=this.ui.cloudSession, entry=s?.copies?.[0];
+    if(!entry)return;
+    if(!remove)return exportJSON(entry.copy.data);
+    if(!confirm("¿Descartar esta copia local sin sincronizar? No se puede deshacer."))return;
+    if(localStorage.getItem(entry.key)===entry.raw)localStorage.removeItem(entry.key);
+    s.copies.shift();
+    this.render();
+  }
+
+  retryPending(){
+    const s=this.ui.cloudSession;
+    if(s?.dirty&&!s.conflict&&navigator.onLine&&this.ui.cloudSync!=="syncing")this.syncNow();
+  }
+
+  syncNow(){
+    if(this.ui.cloudSession)return this.persist("Datos sincronizados");
+  }
+
+  async savePending(s,message){
+    const version=s.dirty=crypto.randomUUID();
+    this.ui.cloudSync="syncing";
+    const refresh=()=>{
+      const panel=this.root.querySelector("#fd-sync");
+      if(panel)panel.innerHTML=this.syncStatus();
+      const status=this.root.querySelector(".cloud-bar span");
+      if(status)status.textContent=s.dirty?"Cambios sin sincronizar":"Sincronizado";
+    };
+    const backup=()=>{
+      try{
+        const raw=JSON.stringify({owner:s.user.id,base:s.revision,data:this.state});
+        localStorage.setItem(s.journal,raw);
+        s.noBackup=false;
+        const old=s.recovered;
+        if(old&&localStorage.getItem(old.key)===old.raw)localStorage.removeItem(old.key);
+        delete s.recovered;
+      }catch{s.noBackup=true;}
+    };
+    backup();
+    refresh();
+    try{
+      if(!navigator.onLine||s.conflict)throw Error();
+      await saveRemoteState(s,this.state);
+      if(s.dirty!==version){
+        if(this.ui.cloudSession===s&&s.dirty)backup();
+        return;
+      }
+      try{localStorage.removeItem(s.journal);}catch{}
+      s.dirty=null;
+      if(this.ui.cloudSession!==s)return;
+      this.ui.cloudSync="synced";
+      this.toast(message);
+    }catch(error){
+      if(this.ui.cloudSession!==s||s.dirty!==version)return;
+      if(error.message?.includes("cambios en la nube"))s.conflict=true;
+      this.ui.cloudSync="error";
+    }
+    refresh();
   }
 
   openModal(modal) {
@@ -1646,6 +1737,7 @@ export class App {
       const added=rows.map(m=>({...m,id:crypto.randomUUID(),recurring:{enabled:false},createdAt:time,updatedAt:time}));
       const paymentMethods=[...new Set([...original.settings.paymentMethods,...rows.map(m=>m.paymentMethod)])];
       const next={...original,settings:{...original.settings,paymentMethods},movements:[...added,...original.movements]};
+      if(session?.dirty)throw Error("Sincronizá los cambios antes de importar.");
       if(session)await saveRemoteState(session,next);
       else if(!saveState(next).ok)throw Error();
       if(!current())return;
@@ -1848,26 +1940,8 @@ export class App {
   }
 
   async persist(message) {
-    const result = this.ui.cloudSession ? {ok:true} : saveState(this.state);
-    if (!result.ok) {
-      this.toast("No se pudo guardar");
-      return;
-    }
-    if (this.ui.cloudSession && isCloudConfigured()) {
-      try {
-        this.ui.cloudSync = "syncing";
-        this.render();
-        await saveRemoteState(this.ui.cloudSession, this.state);
-        this.ui.cloudSync = "synced";
-        this.toast(message);
-        return;
-      } catch (error) {
-        this.ui.cloudSync = "error";
-        this.toast(error.message || "No se pudo sincronizar con la nube");
-        return;
-      }
-    }
-    this.toast(message);
+    if(this.ui.cloudSession)return this.savePending(this.ui.cloudSession,message);
+    this.toast(saveState(this.state).ok?message:"No se pudo guardar");
   }
 
   toast(message) {
@@ -1879,16 +1953,4 @@ export class App {
     }, 2200);
   }
 
-  async syncSilently() {
-    if (!this.ui.cloudSession || !isCloudConfigured()) return;
-    try {
-      this.ui.cloudSync = "syncing";
-      await saveRemoteState(this.ui.cloudSession, this.state);
-      this.ui.cloudSync = "synced";
-    } catch (error) {
-      this.ui.cloudSync = "error";
-      this.toast(error.message || "No se pudo sincronizar con la nube");
-      this.render();
-    }
-  }
 }
