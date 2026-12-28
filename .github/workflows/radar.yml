@@ -18,15 +18,15 @@ jobs:
       - name: Leer fuentes públicas sin credenciales
         run: |
           python3 - <<'PY'
-          import datetime as dt, json, re, subprocess
+          import datetime as dt, json, re, subprocess, calendar, hashlib, unicodedata
           from pathlib import Path
           from zoneinfo import ZoneInfo
           
           zone = ZoneInfo("America/Argentina/Buenos_Aires")
           now = dt.datetime.now(zone)
-          rows, failed = [], []
+          rows, failed, offers, review = [], [], [], []
           def fetch(url):
-              return subprocess.check_output(["curl","-fsSL","--proto","=https","--retry","2","--max-time","30","--max-filesize","3000000",url]).decode("utf-8")
+              return subprocess.check_output(["curl","-fsSL","--compressed","--proto","=https","--retry","2","--max-time","30","--max-filesize","3000000",url]).decode("utf-8")
           
           def structured():
               graph = json.loads(fetch("https://www.modo.com.ar/promos/ai-feed.jsonld"))["@graph"]
@@ -47,7 +47,8 @@ jobs:
           def modo():
               try:
                   items=list(structured())
-              except Exception:
+              except Exception as exc:
+                  print("MODO JSON: "+type(exc).__name__)
                   items=[]
               if items:
                   yield from items
@@ -58,12 +59,60 @@ jobs:
                   if now.date() <= dt.date.fromisoformat(end):
                       yield dict(source="MODO",name=name.strip()[:100],url=url,end=end)
 
+          def clean(s):
+              return " ".join(unicodedata.normalize("NFKD",s.lower()).encode("ascii","ignore").decode().split())
+
+          # Solo se automatizan textos legales revisados. Las fechas se leen de nuevo en cada ejecución.
+          months="enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre".split()
+          def legal_terms(b):
+              text=clean(b["legal"])
+              period=re.search(r"entre el (\d+) de ([a-z]+) y el (\d+) de ([a-z]+) de (\d{4})",text)
+              if period:
+                  a,m,z,n,y=period.groups()
+                  start=dt.date(int(y),months.index(m)+1,int(a))
+                  end=dt.date(int(y),months.index(n)+1,int(z))
+              else:
+                  period=re.search(r"(?<= de )([a-z]+) del? (\d{4})",text)
+                  m,y=period.groups()
+                  start=dt.date(int(y),months.index(m)+1,1)
+                  end=start.replace(day=calendar.monthrange(start.year,start.month)[1])
+              normalized=text[:period.start()]+"#periodo"+text[period.end():]
+              digest=hashlib.sha256(normalized.encode()).hexdigest()
+              def day(field):
+                  return dt.datetime.fromtimestamp(int(re.fullmatch(r"/Date\((\d+)\)/",b[field])[1])/1000,zone).date()
+              return max(start,day("fecha_desde")),min(end,day("fecha_hasta")-dt.timedelta(days=1)),digest
+
+          # Día de la semana, huella del texto sin fechas, modalidades revisadas.
+          rules={
+           "dia":(0,"5779a2c4953dd7154d681afbde8aac3fbd7b4a618506dccfe3d8bf0a067b7cb7",[("dni",10,0,0,"En el local con Clave DNI y dinero en cuenta. Consumo familiar."),("nfc",20,0,0,"Presencial con Visa crédito NFC en Cuenta DNI para Android. Consumo familiar.")]),
+           "nini":(1,"1431957ca8bbea10e9bcdc6ebe80047933b55bd46aa997da7412b2f36dd923b8",[("dni",15,0,20000,"Solo Clave DNI. Tope por martes y persona. Excluye alcohol y electrodomésticos.")]),
+           "laanonima":(2,"1d629f2aee6cd7947622b4e4fb2b55379ad5875ca35b0da70f23a2083872a893",[("dni",10,25000,5000,"Clave DNI o QR de Cuenta DNI. Tope por miércoles y persona. Excluye alcohol y electrodomésticos.")]),
+           "carrefour":(2,"e6eae2239f168429db196797128c58d9fff8f2560e6c2dc657561e7bf3cd670d",[("dni",10,20000,0,"En caja con Clave DNI o QR de Cuenta DNI. Excluye venta digital, carnes, frutas, verduras, electrodomésticos, bazar, textil, bultos y packs familiares.")]),
+           "changomas":(3,"3670df1524566c21507e15dcc840434d3ed4f544e9d8a97baed505cbe07e001e",[("dni",20,0,0,"En locales adheridos con dinero en Cuenta DNI. Solo consumo familiar."),("nfc",20,0,0,"Visa crédito NFC en Cuenta DNI para Android. Solo consumo familiar.")])
+          }
+          def quote(slug,ident,store,url):
+              b=json.loads(fetch("https://www.bancoprovincia.com.ar/cuentadni/Home/GetBeneficioData2?idBeneficio="+ident))["Entity"]["Beneficio"]
+              weekday,approved,variants=rules[slug]
+              start,end,digest=legal_terms(b)
+              if b["url"]!=slug or digest!=approved or max(v[1] for v in variants)!=b["porcentaje"] or clean(b["titulo_fecha"])!="lunes martes miercoles jueves viernes sabado domingo".split()[weekday]:
+                  raise ValueError("condiciones nuevas")
+              for offset in range(7):
+                  d=now.date()+dt.timedelta(days=offset)
+                  if start<=d<=end and d.weekday()==weekday:
+                      for method,rate,minimum,limit,how in variants:
+                          offers.append(dict(date=str(d),name=store,url=url,methods=[method],rate=rate,min=minimum,limit=limit,how=how))
+
           def dni():
               base="https://www.bancoprovincia.com.ar/cuentadni/contenidos/cdniBeneficios/detalle/"
               page=fetch(base+"carrefour")
               stores={"carrefour":"Carrefour","dia":"Día","changomas":"ChangoMás","nini":"Nini","laanonima":"La Anónima","josimar":"Josimar","cooperativaobrera":"Cooperativa Obrera","supercoop":"Supercoop","farmaciasyperfumerias":"Farmacias y perfumerías","especialypf":"YPF"}
-              for slug in re.findall(r'class="callModalCDNI [^"]+" id="([a-z0-9_]+)-[0-9]+"',page):
+              for slug,ident in re.findall(r'class="callModalCDNI [^"]+" id="([a-z0-9_]+)-([0-9]+)"',page):
                   if slug in stores:
+                      if slug in rules:
+                          try: quote(slug,ident,stores[slug],base+slug)
+                          except Exception as err:
+                              review.append(slug)
+                              print("::warning::Revisar condiciones de "+slug+": "+type(err).__name__)
                       yield dict(source="Cuenta DNI",name=stores[slug],url=base+slug)
           
           for source, collect in [("MODO",modo),("Cuenta DNI",dni)]:
@@ -76,8 +125,9 @@ jobs:
                   print("::warning::Revisar fuente "+source)
           rows=list({row["url"]:row for row in rows}.values())[:150]
           summary=f"{len(rows)} enlaces para revisar. Fuentes sin datos: "+(", ".join(failed) or "ninguna")
+          summary+=f". {len(offers)} opciones calculables. Revisar: "+", ".join(review)
           print(summary)
-          Path("radar.json").write_text(json.dumps(dict(updated=now.isoformat(),failed=failed,candidates=rows),ensure_ascii=False,indent=2)+"\n")
+          Path("radar.json").write_text(json.dumps(dict(updated=now.isoformat(),failed=failed,candidates=rows,offers=offers,review=review),ensure_ascii=False,indent=2)+"\n")
           Path("summary.txt").write_text(summary+"\n")
           PY
           cat summary.txt >> "$GITHUB_STEP_SUMMARY"
