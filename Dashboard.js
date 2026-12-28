@@ -85,33 +85,35 @@ export const Dashboard = ({ state, extraReserve=0, highlight="" }) => {
     ...item, name: String(item.name).replaceAll("&","&amp;").replaceAll("<","&lt;")
   }));
   const stat = (label, amount) => `<div><span>${label}</span><strong>${cash(amount)}</strong></div>`;
-  return `
-    <div class="overview">
-      <section class="balance">
-        <div class="fd-row">
-          <span>Tenés</span>
-          <button data-action="toggle-theme" aria-label="Cambiar tema">${icon(settings.theme === "dark" ? "sun" : "moon")}</button>
-        </div>
-        <h1>${cash(m.balance)}</h1>
-        <div class="fd-pair" style="overflow-wrap:anywhere">
-          ${stat("Para gastar hoy",daily)}
-          ${stat("Cierre estimado",closing)}
-        </div>
-        <div class="fd-pair actions">
-          <button data-action="open-expense">${icon("minus")} Gasto</button>
-          <button data-action="open-income">${icon("plus")} Ingreso</button>
-        </div>
+  if(!state.showReport){
+    const recent=[...movements].sort((a,b)=>b.date.localeCompare(a.date)||String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,3);
+    const waves=Array.from({length:25},(_,i)=>`<path d="M${45+i*5} -24 Q${220-i*2} ${14+i*2} ${226+i*4} ${-17+i*5} T420 ${35+i*4}"/>`).join("");
+    const quick=(attr,name,label)=>`<button ${attr}><i>${icon(name)}</i>${label}</button>`;
+    return `<div class="overview fd-home">
+      <section class="balance fd-total">
+        <svg viewBox="0 0 380 186" preserveAspectRatio="none" aria-hidden="true" class="fd-waves">${waves}</svg>
+        <div class="fd-row"><span>Saldo total</span><button data-nav="month" aria-label="Ver mi mes">${month.split(" ")[0]} ›</button></div>
+        <h1 style="--digits:${cash(m.balance).length}">${cash(m.balance)}</h1>
+        <div class="fd-pair">${stat("Para gastar hoy",daily)}${stat("Cierre estimado",closing)}</div>
       </section>
-      ${highlight}
-      <div class="tools-feed">
-        <button data-nav="salary">${icon("chart")} Tu sueldo futuro</button>
-        <button data-nav="week">${icon("repeat")} Tu semana</button>
-        <button data-nav="simulate">${icon("calculator")} ¿Me alcanza?</button>
-        <button data-nav="radar">${icon("target")} Radar de ahorro</button>
+      <div class="fd-shortcuts">
+        ${quick('data-action="open-income"',"arrowDown","Ingreso")}
+        ${quick('data-nav="simulate"',"target","¿Me alcanza?")}
+        ${quick('data-nav="cards"',"wallet","Tarjetas")}
+        ${quick('data-nav="month"',"chart","Mi mes")}
       </div>
-      <details style="grid-column:1/-1">
-      <summary style="padding:14px 0;cursor:pointer;font-weight:650">Ver detalle del mes</summary>
-      <div class="overview">
+      ${highlight?`<div class="fd-feature">${highlight}</div>`:""}
+      <div class="fd-latest">
+        <div class="fd-row"><h2>Últimos movimientos</h2><button data-action="show-all">Ver todos →</button></div>
+        ${recent.map(m=>`<button class="fd-line ${m.type==="income"?"positive":""}" data-action="edit-movement" data-id="${safeText(m.id).replaceAll('"',"&quot;")}">
+          <i>${icon(m.type==="income"?"arrowDown":"arrowUp")}</i>
+          <span><b>${safeText(m.description||m.category||"Ingreso")}</b><small>${m.date===toISODate(new Date())?"Hoy":formatDate(m.date)}${m.paymentMethod?" · "+safeText(m.paymentMethod):""}</small></span>
+          <strong>${m.type==="income"?"+":"−"}${cash(m.amount)}</strong>
+        </button>`).join("")||`<button class="fd-first" data-nav="movements">${icon("upload")} Importar banco o tarjeta →</button>`}
+      </div>
+    </div>`;
+  }
+  return `<div class="overview fd-report">
       <section class="fd-box plan">
         <div class="fd-pair">${stat("Ingresos",m.monthlyIncome)}${stat("Gastos",m.spentMonth)}</div>
         <div class="fd-row"><h2>Presupuesto</h2><span>${month}</span></div>
@@ -143,5 +145,5 @@ export const Dashboard = ({ state, extraReserve=0, highlight="" }) => {
         <div class="fd-row"><h2>Balance del mes</h2><button data-nav="history">Ver historial →</button></div>
         <div class="fd-pair">${stat("Ingresos menos gastos",m.monthDifference)}${stat("Saldo total",m.balance)}</div>
       </section>
-    </div></details></div>`;
+    </div>`;
 };
