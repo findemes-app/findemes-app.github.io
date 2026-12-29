@@ -7,6 +7,7 @@ export const BudgetPanel = ({ state }) => {
   const { movements, settings } = state;
   const summary = getBudgetSummary(movements, settings);
   const currency = settings.currency;
+  const f=state.margin;
   return `
     <section class="page-head">
       <div>
@@ -26,8 +27,8 @@ export const BudgetPanel = ({ state }) => {
         ${donut(summary.monthly.spent, summary.monthly.budget || summary.monthly.spent || 1, currency)}
         <div>
           <span class="pill ${summary.monthly.status.level}">${summary.monthly.status.label}</span>
-          <h2>${money(summary.monthly.available, currency)} disponibles</h2>
-          <p>Para llegar bien a fin de mes: ${money(summary.monthly.recommendedDaily, currency)} por dia.</p>
+          <h2>${summary.monthly.budget?money(summary.monthly.available,currency)+" de presupuesto sin usar":"Sin tope mensual"}</h2>
+          ${f?.review||f?.pending?'<button data-action="fixed-open">Revisar el plan →</button>':`<p>Para gastar hoy · ${money(f?.cap??summary.monthly.recommendedDaily,currency)}</p>`}
         </div>
       </div>
     </section>
