@@ -367,7 +367,7 @@ export class App {
     const s=this.ui.cloudSession;
     if(s&&"PushManager" in window&&"Notification" in window&&"serviceWorker" in navigator&&
       Notification.permission!=="denied"&&localStorage.getItem("fd-device")!==s.user.id&&!localStorage.getItem("fd-skip-"+s.user.id)){
-      return `<section class="card" style="padding:16px"><strong>¿Te avisamos de vencimientos y cambios en tus gastos?</strong>
+      return `<section class="card" style="padding:16px"><strong>¿Activamos las notificaciones?</strong>
       <div class="fd-pair"><button class="primary-btn" data-action="push" ${this.pushBusy?"disabled":""}>Activar avisos</button><button class="ghost-btn" data-action="skip-push">Ahora no</button></div>
       ${this.pushMessage||""}</section>`;
     }
@@ -404,22 +404,26 @@ export class App {
       const r=await fetch(url,{method:"PATCH",headers:{apikey:CLOUD_CONFIG.supabaseAnonKey,Authorization:"Bearer "+s.access_token,"Content-Type":"application/json",Prefer:"return=representation"},body:JSON.stringify({pulse:on,fd_keys:on?fd_keys:null}),signal:AbortSignal.timeout(8000)});
       if(!r.ok||!(await r.json()).length)throw Error();
       if(on)localStorage.removeItem(key);else localStorage.setItem(key,"1");
-      if(manual)this.pushMessage=on?"Pulso activado":"Solo vencimientos";
+      if(manual)this.pushMessage="";
     }catch{
-      this.pushMessage="No se pudo actualizar Pulso. Volvé a abrir la app.";
+      this.pushMessage="No se pudieron actualizar los avisos.";
     }
     if(manual&&this.ui.cloudSession===s)this.render();
   }
 
   pushPanel(){
     const supported="PushManager" in window && "Notification" in window && "serviceWorker" in navigator;
-    if(!supported) return '<p>Para recibir avisos, abrí la app instalada en un dispositivo compatible.</p>';
+    if(!supported) return '<p>Abrí la app instalada para activar avisos.</p>';
     const active=localStorage.getItem("fd-device")===this.ui.cloudSession.user.id && Notification.permission==="granted";
-    return `<section class="card" style="padding:16px">
-      <strong>Avisos de Fin de Mes</strong>
-      <p>Hasta 4 avisos por día · Vencimientos, promos y humor</p>
-      <button class="ghost-btn wide" data-action="push" ${this.pushBusy?"disabled":""}>${this.pushBusy?"Un momento…":active?"Desactivar avisos":"Activar avisos"}</button>
-      ${active?`<button class="ghost-btn wide" data-action="pulse-toggle">${localStorage.getItem("fd-quiet-"+this.ui.cloudSession.user.id)?"Activar todos los avisos":"Solo vencimientos"}</button>`:""}
+    const quiet=!!localStorage.getItem("fd-quiet-"+this.ui.cloudSession.user.id);
+    const toggle=(action,label,checked)=>`<button type="button" role="switch" aria-checked="${checked}" data-action="${action}"
+      ${this.pushBusy?"disabled":""} style="display:flex;width:100%;align-items:center;justify-content:space-between;gap:12px;min-height:48px;padding:0;background:transparent;border:0;color:var(--text);font-size:1rem;font-weight:600;text-align:left">
+      ${label}<span aria-hidden="true" style="flex:none;display:flex;justify-content:${checked?"flex-end":"flex-start"};width:46px;height:27px;padding:3px;border-radius:20px;background:${checked?"#008260":"#78827f"}">
+        <span style="width:21px;height:21px;border-radius:50%;background:white"></span></span>
+    </button>`;
+    return `<section class="card" style="padding:4px 16px;gap:0">
+      ${toggle("push","Notificaciones",active)}
+      ${active?`<div style="border-top:1px solid var(--line)">${toggle("pulse-toggle","Solo vencimientos",quiet)}</div>`:""}
       ${this.pushMessage?`<p role="status">${this.pushMessage}</p>`:""}</section>`;
   }
 
@@ -452,7 +456,7 @@ export class App {
       if(active){
         localStorage.setItem("fd-skip-"+s.user.id,"1");
         await this.stopPush(s);
-        this.pushMessage="Avisos desactivados";
+        this.pushMessage="";
       }else{
         const permission=await Notification.requestPermission();
         if(permission!=="granted"){this.pushMessage="Habilitá las notificaciones en los ajustes del dispositivo.";return;}
@@ -470,7 +474,7 @@ export class App {
         if(this.ui.cloudSession!==s)throw Error();
         localStorage.setItem("fd-device",s.user.id);
         localStorage.removeItem("fd-skip-"+s.user.id);
-        this.pushMessage="Avisos activados";
+        this.pushMessage="";
         this.syncPulse();
         reg.showNotification("Fin de Mes",{body:"Listo, ya podés recibir avisos.",tag:"fd-test",icon:"./icon-192.png"}).catch(()=>{});
       }
@@ -635,7 +639,7 @@ export class App {
     const field=form.elements.cash;
     const output=form.querySelector("#quick-answer");
     if(!field.value || !field.validity.valid) {
-      output.innerHTML="<small>Ingresá un precio mayor a cero, con hasta dos decimales.</small>";
+      output.innerHTML="<small>Ingresá un precio válido.</small>";
       return;
     }
     const {settings,movements}=this.state;
@@ -853,7 +857,7 @@ export class App {
     const fmt=n=>(n/100).toLocaleString("es-AR",{style:"currency",currency:"ARS",minimumFractionDigits:n%100?2:0});
     if(method==="modo")return this.modoAccess();
     const matches=this.rankedOffers(amount,method,today);
-    if(!matches.length)return '<p>Sin descuentos calculables para este medio en los próximos 7 días.</p><a style="color:var(--primary)" href="https://www.bancoprovincia.com.ar/" target="_blank" rel="noopener noreferrer">Consultar Banco Provincia ↗</a>';
+    if(!matches.length)return '<p>Sin descuentos verificados para los próximos 7 días.</p><a style="color:var(--primary)" href="https://www.bancoprovincia.com.ar/" target="_blank" rel="noopener noreferrer">Consultar Banco Provincia ↗</a>';
     const eligible=matches.filter(o=>!amount||o.saving);
     const shown=eligible.length?eligible:matches.sort((a,b)=>a.min-b.min).slice(0,1);
     const offers=shown.map((o,i)=>{
@@ -911,7 +915,7 @@ export class App {
     const status=this.root.querySelector("#benefit-status");
     const feed=this.radarFeed();
     if(status)status.textContent=!feed?"Sin catálogo reciente. Consultá los enlaces oficiales.":
-      "Consulta "+new Date(feed.updated).toLocaleString("es-AR",{timeZone:"America/Argentina/Buenos_Aires",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})+
+      "Actualizado "+new Date(feed.updated).toLocaleString("es-AR",{timeZone:"America/Argentina/Buenos_Aires",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})+
       (feed.failed.length?" · Sin actualizar: "+feed.failed.join(", "):"")+(feed.review?.length?" · Hay condiciones en revisión":"");
     this.handleInput({target:input});
   }
@@ -969,8 +973,8 @@ export class App {
     const fmt=n=>(n/100).toLocaleString("es-AR",{style:"currency",currency:"ARS",minimumFractionDigits:n%100?2:0});
     if(method==="modo")return this.modoAccess();
     const options=this.rankedOffers(amount,method,plan.today).filter(o=>o.date<=plan.end);
-    if(!options.length) return "<p>Sin ofertas calculables para este medio esta semana.</p>";
-    if(!amount) return "<p>Ingresá el importe que pensás gastar para comparar los días disponibles.</p>";
+    if(!options.length) return "<p>Sin ofertas verificadas para este medio esta semana.</p>";
+    if(!amount) return "<p>Ingresá un monto para comparar.</p>";
     const best=options[0];
     if(!best.saving) return "<p>La compra no alcanza el mínimo de las promociones disponibles.</p>";
     const when=best.date===plan.today?"Hoy":parseLocalDate(best.date).toLocaleDateString("es-AR",{weekday:"long",day:"numeric",month:"short"});
@@ -1023,7 +1027,7 @@ export class App {
           <form class="form-stack" data-form="week-save" data-id="${escape(m.id)}">
             <label>Ahorro recibido (0 para quitar)<input type="number" required name="saving" inputmode="decimal" min="0" max="${Math.round(m.amount*100)/100}" step="0.01" value="${plan.saved(m)/100||""}"></label>
             <button type="submit">Guardar ahorro</button>
-          </form></details>`).join(""):"<p>No hay compras de supermercado registradas en los últimos siete días.</p>"}
+          </form></details>`).join(""):"<p>Sin compras de súper en los últimos 7 días.</p>"}
       </section>
     </div>`;
   }
@@ -1130,7 +1134,7 @@ export class App {
       <progress style="width:100%;accent-color:#087156" max="3" value="${d.step}"></progress>
       <form class="form-stack" data-form="plan-guide">
       ${d.step===1?`<h2>¿Cuánto cobrás?</h2>
-        <p style="margin:0;color:var(--muted)">Con estos datos calculamos cuánto te queda cada mes.</p>
+        <p style="margin:0;color:var(--muted)">Calculá cuánto te queda cada mes.</p>
         <label>Sueldo neto mensual${field("income",d.income)}</label>
         ${this.paydayFields(d)}`:
         d.step===2?`<h2>¿Qué pagás todos los meses?</h2>
@@ -1138,8 +1142,8 @@ export class App {
           const on=d.items.some(x=>x.label===label);
           return `<button type="button" class="chip" aria-pressed="${on}" style="${on?"background:#075543;color:white":""}" data-action="plan-item" data-label="${label}">${on?"✓ ":"+ "}${label}</button>`;
         }).join("")}</div>
-        ${d.items.map((item,i)=>`<label>${escape(item.label)}${tags.includes(item.label)?"":`<button type="button" class="ghost-btn small" data-action="plan-item" data-label="${escape(item.label)}">Quitar</button>`}<div style="display:grid;grid-template-columns:2fr 1fr;gap:8px">${field("sum"+i,item.cents).replace('min="0"','required min="0.01"')}<input name="day${i}" aria-label="Día opcional" placeholder="Día" type="number" inputmode="numeric" min="1" max="31" value="${item.day||""}"></div></label>`).join("")}
-        <small>Si no sabés el día, podés aclararlo en Mi mes.</small>`:
+        ${d.items.map((item,i)=>`<label>${escape(item.label)}${tags.includes(item.label)?"":`<button type="button" class="ghost-btn small" data-action="plan-item" data-label="${escape(item.label)}">Quitar</button>`}<div style="display:grid;grid-template-columns:2fr 1fr;gap:8px">${field("sum"+i,item.cents).replace('min="0"','required min="0.01"')}<input name="day${i}" aria-label="Día opcional" placeholder="Día (opcional)" type="number" inputmode="numeric" min="1" max="31" value="${item.day||""}"></div></label>`).join("")}
+`:
         `<h2>¿Cuánto querés ahorrar?</h2>
         <div class="chip-row">${[0,5,10,20].map(n=>`<button type="button" class="chip" data-action="plan-rate" data-rate="${n}" style="${d.rate===n?"background:#075543;color:white":""}">${n?n+"%":"Por ahora nada"}</button>`).join("")}</div>
         <label>Porcentaje<input type="number" name="rate" min="0" max="100" required value="${d.rate}"></label>
@@ -1565,7 +1569,12 @@ export class App {
       "auth-mode": () => this.setAuthMode(button.dataset.mode),
       "use-local": () => this.useLocal(),
       "show-auth": () => this.showAuth(),
-      "pulse-toggle":()=>this.syncPulse(true),
+      "pulse-toggle":async()=>{
+        if(this.pushBusy)return;
+        button.disabled=true;
+        try{await this.syncPulse(true);}
+        finally{button.disabled=false;}
+      },
       "skip-push":()=>{localStorage.setItem("fd-skip-"+this.ui.cloudSession.user.id,"1");this.render();},
       "push":()=>this.togglePush(),
       "sign-out": () => this.signOut(),
