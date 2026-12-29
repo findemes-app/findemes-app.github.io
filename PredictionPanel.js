@@ -8,6 +8,8 @@ export const PredictionPanel = ({ state }) => {
   const prediction = getPrediction(movements, settings);
   const monotributo = getIndependentProjection(settings.independentMode);
   const currency = settings.currency;
+  const f=state.margin||prediction.margin;
+  const daily=f?.pending||f?.review?"Por confirmar":money(f?.cap??prediction.recommendedDaily,currency);
   const riskClass = { bajo: "ok", medio: "warning", alto: "danger" }[prediction.risk];
   return `
     <section class="page-head">
@@ -44,12 +46,12 @@ export const PredictionPanel = ({ state }) => {
         <strong>${money(prediction.recurringPendingTotal, currency)}</strong>
       </article>
       <article class="metric-card">
-        <span>Dias restantes</span>
-        <strong>${prediction.remainingDays}</strong>
+        <span>Días del mes, incluido hoy</span>
+        <strong>${prediction.remainingDays+1}</strong>
       </article>
       <article class="metric-card">
-        <span>Disponible por dia</span>
-        <strong>${money(prediction.recommendedDaily, currency)}</strong>
+        <span>Para gastar hoy</span>
+        <strong>${daily}</strong>
       </article>
     </section>
 
@@ -60,8 +62,8 @@ export const PredictionPanel = ({ state }) => {
           <h2>Ritmo sugerido</h2>
         </div>
       </div>
-      <p class="large-copy">Podes gastar aproximadamente <strong>${money(prediction.recommendedDaily, currency)}</strong> por dia para llegar bien a fin de mes.</p>
-      <p class="large-copy">Si mantenes este ritmo, al cerrar el mes calendario quedarias con <strong>${money(prediction.projectedSavings, currency)}</strong> de ahorro estimado.</p>
+      ${f?.pending||f?.review?'<button data-action="fixed-open">Revisar mi plan →</button>':f?.target?'<button data-action="see-margin">Ver el cálculo hasta cobrar →</button>':""}
+      <p class="large-copy">Al cierre del mes se estima ${prediction.projectedSavings<0?"un faltante":"un ahorro"} de <strong>${money(Math.abs(prediction.projectedSavings), currency)}</strong>.</p>
     </section>
 
     <section class="card">
