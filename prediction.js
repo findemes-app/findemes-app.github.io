@@ -2,45 +2,76 @@ import { toISODate, formatDate } from "./dateUtils.js?v=15";
 import { daysInCurrentMonth, daysRemainingInMonth, parseLocalDate } from "./dateUtils.js?v=15";
 import { getDashboardMetrics, currentMonthExpenses, currentMonthIncome, historicalDailyAverage, totalByType } from "./calculations.js?v=15";
 
-export const countRemainingOccurrences = (movement, reference = new Date()) => {
-  if (!movement.recurring?.enabled || movement.recurring?.paused || movement.type !== "expense") return 0;
-
-  const anchor = parseLocalDate(movement.date);
-  const monthEnd = new Date(reference.getFullYear(), reference.getMonth() + 1, 0);
-  if (anchor > monthEnd) return 0;
-  // La primera fecha cargada ya está incluida en el total del mes.
-  const startDay = Math.max(reference.getDate(), anchor > reference ? anchor.getDate() : 0);
-  let count = 0;
-
-  if (movement.recurring.frequency === "daily") {
-    return Math.max(monthEnd.getDate() - startDay, 0);
+// No reconstruir deudas anteriores a la incorporación del seguimiento.
+const trackingStart="2026-12-29";
+const normRecurring=v=>String(v||"").trim().replace(/\s+/g," ").toLowerCase();
+const recurringText=v=>String(v||"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
+export function recurringLedger(movements,settings,reference=new Date(),end=toISODate(reference)){
+  const today=toISODate(reference);
+  const start=today<trackingStart?today:trackingStart;
+  const plan=settings.monthPlan?.currency===settings.currency?settings.monthPlan:null;
+  const labels=new Set((plan?.entries||[]).filter(r=>r.type==="expense").map(r=>normRecurring(r.label)));
+  const resolved=settings.recurringResolved||{};
+  const used=new Set(Object.values(plan?.links||{}));
+  const expenses=movements.filter(m=>m.type==="expense");
+  if(!expenses.some(m=>m.recurring?.enabled&&!m.recurring.paused))return {pending:[],used,available:[]};
+  const payments=expenses.filter(m=>!m.recurring?.enabled&&!/^(plan-|cuota-|rec-pay-)/.test(m.id)&&!used.has(m.id));
+  const byId=new Map(expenses.map(m=>[m.id,m]));
+  const dates=new Map();
+  for(const payment of payments){
+    if(!dates.has(payment.date))dates.set(payment.date,[]);
+    dates.get(payment.date).push(payment);
   }
-
-  if (movement.recurring.frequency === "weekly") {
-    for (let day = startDay + 1; day <= monthEnd.getDate(); day += 1) {
-      const candidate = new Date(reference.getFullYear(), reference.getMonth(), day);
-      if (candidate.getDay() === anchor.getDay()) count += 1;
+  const rows=[];
+  for(const m of expenses){
+    const rec=m.recurring;
+    if(!rec?.enabled||rec.paused||m.date>=end)continue;
+    const name=normRecurring(m.description),category=normRecurring(m.category);
+    if(used.has(m.id))continue;
+    if(rec.frequency==="monthly"&&(labels.has(name)||(!name&&labels.has(category))||
+      plan?.entries.some(e=>e.type==="expense"&&normRecurring(e.label)===category&&e.cents===Math.round(m.amount*100))))continue;
+    const from=[start,settings.recurringSince?.[m.id]||"",m.date].sort().pop();
+    const day=Number(m.date.slice(-2));
+    for(let d=parseLocalDate(from);toISODate(d)<=end;d.setDate(d.getDate()+1)){
+      const date=toISODate(d);
+      if(date<=m.date)continue;
+      const due=rec.frequency==="monthly"?d.getDate()===Math.min(day,daysInCurrentMonth(d)):
+        rec.frequency==="weekly"?(Date.parse(date)-Date.parse(m.date))%604800000===0:rec.frequency==="daily";
+      if(!due)continue;
+      const key=m.id+"@"+date;
+      rows.push({key,date,source:m,label:m.description||m.category||"Gasto",amount:m.amount});
     }
-    return count;
   }
-
-  if (movement.recurring.frequency === "monthly") {
-    const targetDay = Math.min(anchor.getDate(), monthEnd.getDate());
-    return targetDay > startDay ? 1 : 0;
+  rows.sort((a,b)=>a.date.localeCompare(b.date)||a.key.localeCompare(b.key));
+  const pending=rows.filter(r=>{
+    const paid=resolved[r.key];
+    if(paid===true||byId.has("rec-pay-"+r.key))return false;
+    if(paid&&byId.has(paid)&&!used.has(paid)){used.add(paid);return false;}
+    return true;
+  }).filter(r=>{
+    const m=r.source;
+    const match=dates.get(r.date)?.find(x=>!used.has(x.id)&&x.amount===m.amount&&
+      normRecurring(x.description)===normRecurring(m.description)&&normRecurring(x.category)===normRecurring(m.category));
+    if(!match)return true;
+    used.add(match.id);return false;
+  });
+  return {pending,used,available:payments.filter(m=>!used.has(m.id))};
+}
+export function getPendingRecurringExpenses(movements,reference=new Date(),settings={}){
+  const end=toISODate(new Date(reference.getFullYear(),reference.getMonth()+1,0,12));
+  return groupRecurring(recurringLedger(movements,settings,reference,end).pending);
+}
+function groupRecurring(rows){
+  const groups=new Map();
+  for(const row of rows){
+    const m=row.source;
+    if(!groups.has(m.id))groups.set(m.id,{...m,description:recurringText(row.label),occurrences:0,pendingAmount:0});
+    const g=groups.get(m.id);
+    g.pendingAmount=Math.round(++g.occurrences*m.amount*100)/100;
   }
-
-  return 0;
-};
-
-export const getPendingRecurringExpenses = (movements, reference = new Date()) =>
-  movements
-    .filter((item) => item.type === "expense" && item.recurring?.enabled && !item.recurring?.paused)
-    .map((item) => ({
-      ...item,
-      occurrences: countRemainingOccurrences(item, reference),
-      pendingAmount: countRemainingOccurrences(item, reference) * item.amount
-    }))
-    .filter((item) => item.occurrences > 0);
+  return [...groups.values()];
+}
+export const countRemainingOccurrences=(m,ref=new Date())=>getPendingRecurringExpenses([m],ref)[0]?.occurrences||0;
 
 // Argentina. Cierres extraordinarios conocidos que pueden afectar el fin de mes.
 // BCRA P51247: el asueto del 31/12/2026 es optativo para cada entidad.
@@ -138,14 +169,16 @@ export const getPrediction = (movements, settings, reference = new Date(), baseO
   const averageDaily = accumulated / elapsedDays;
   // Los gastos programados se cuentan por fecha, sin extrapolarlos a diario.
   const fixed = new Set(["Alquiler", "Servicios", "Impuestos", "Gimnasio", "Tarjeta"]);
-  const variable = item => !String(item.id).startsWith("plan-") && !planRows.some(r=>r.possible?.id===item.id || settings.monthPlan.links?.[r.id]===item.id) && !String(item.id).startsWith("cuota-") && !item.recurring?.enabled && !fixed.has(item.category);
+  const end=toISODate(new Date(reference.getFullYear(),reference.getMonth()+1,0,12));
+  const ledger=recurringLedger(movements,settings,reference,end);
+  const variable = item => !ledger.used.has(item.id) && !String(item.id).startsWith("plan-") && !String(item.id).startsWith("rec-pay-") && !planRows.some(r=>r.possible?.id===item.id || settings.monthPlan.links?.[r.id]===item.id) && !String(item.id).startsWith("cuota-") && !item.recurring?.enabled && !fixed.has(item.category);
   const dailyVariable = totalByType(expenses.filter(item =>
     variable(item) && parseLocalDate(item.date) <= reference), "expense") / elapsedDays;
   const historyAverageDaily = historicalDailyAverage(movements.filter(variable), reference);
   const blendedDaily = historyAverageDaily > 0 ? dailyVariable * 0.65 + historyAverageDaily * 0.35 : dailyVariable;
-  const pendingRecurring = getPendingRecurringExpenses(movements, reference);
+  const pendingRecurring = groupRecurring(ledger.pending);
   for(const entry of pendingPlan.filter(e=>e.type==="expense")){
-    if(pendingRecurring.some(r=>r.recurring?.enabled && [r.description,r.category].includes(entry.label))) continue;
+
     pendingRecurring.push({description:String(entry.label).replaceAll("&","&amp;").replaceAll("<","&lt;"),occurrences:1,pendingAmount:entry.amount});
   }
   const month = toISODate(reference).slice(0,7);
@@ -302,19 +335,11 @@ export function untilPayday(movements,settings,available,reference=new Date()){
     }else add(row.date,row.cents,row.label,!!row.day);
   }
   for(const r of installments(settings,movements))if(!r.paid)add(r.date,r.cents,"Cuota "+r.number+"/"+r.plan.count);
-  for(const m of expenses){
-    const freq=m.recurring?.frequency;
-    if(!m.recurring?.enabled||m.recurring.paused||labels.has(norm(m.description))||labels.has(norm(m.category)))continue;
-    for(let i=0;i<span;i++){
-      const iso=new Date(Date.parse(today)+86400000*i).toISOString().slice(0,10);
-      if(iso<=m.date)continue;
-      if(freq==="daily"||freq==="weekly"&&days(iso,m.date)%7===0||
-        freq==="monthly"&&iso===toISODate(dateAt(index(iso)-index(today),Number(m.date.slice(-2))))){
-        const already=expenses.some(x=>x.id!==m.id&&x.date===iso&&norm(x.description)===norm(m.description)&&x.category===m.category);
-        if(!already)add(iso,cents(m.amount),m.description||m.category);
-      }
-    }
-  }
+  const lastDay=new Date(Date.parse(target)-86400000).toISOString().slice(0,10);
+  const ledger=recurringLedger(movements,settings,reference,lastDay);
+  for(const id of ledger.used)linked.add(id);
+  for(const row of ledger.pending)
+    add(row.date,cents(row.amount),row.label);
   // El saldo general incluye movimientos futuros. Deshacerlos y aplicar solo gastos hasta el cobro.
   let funds=cents(available);
   for(const m of movements)if(m.date>today){
@@ -326,7 +351,7 @@ export function untilPayday(movements,settings,available,reference=new Date()){
   const cap=Math.max(0,Math.floor(free/(100*span)));
   const sample=expenses.filter(m=>m.date<today&&days(today,m.date)<=30);
   const variable=sample.filter(m=>!m.recurring?.enabled&&!linked.has(m.id)&&
-    !/^(plan-|cuota-)/.test(m.id)&&!labels.has(norm(m.description))&&
+    !/^(plan-|cuota-|rec-pay-)/.test(m.id)&&!labels.has(norm(m.description))&&
     !plan.some(e=>e.type==="expense"&&norm(e.label)===norm(m.category)&&e.cents===cents(m.amount)));
   const windowDays=variable.reduce((n,m)=>Math.max(n,days(today,m.date)),0);
   const enough=windowDays>=7&&new Set(variable.map(m=>m.date)).size>=4&&variable.some(m=>days(today,m.date)<=7);

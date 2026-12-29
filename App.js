@@ -1261,6 +1261,50 @@ export class App {
     return payCalendar.cashWindow?.(movements,settings,getDashboardMetrics(movements,settings));
   }
 
+  recurringBox(){
+    const {movements,settings}=this.state;
+    if(!payCalendar.recurringLedger)return "";
+    const {pending,available}=payCalendar.recurringLedger(movements,settings);
+    if(!pending.length)return "";
+    const escape=v=>String(v).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
+    const fmt=v=>money(v,settings.currency);
+    const r=pending.find(x=>x.key===this.ui.recurringSelection)||pending[0];
+    const options=available.filter(m=>m.date>=r.source.date&&m.date<=todayISO()).sort((a,b)=>b.date.localeCompare(a.date));
+    return `<section class="fd-box" data-recurring-key="${escape(r.key)}">
+      <small>Recurrentes por confirmar · ${pending.length}</small>
+      ${pending.length>1?`<select data-recurring-choice aria-label="Elegir vencimiento" style="width:100%">${pending.map(x=>`<option value="${escape(x.key)}" ${x===r?"selected":""}>${escape(x.label)} · ${formatDate(x.date)}</option>`).join("")}</select>`:""}
+      <div class="fd-row"><strong>${escape(r.label)} · ${fmt(r.amount)}</strong><span>${formatDate(r.date)}</span></div>
+      <div class="fd-pair"><button data-action="rec-pay">Registrar pago</button><button data-action="rec-skip">Omitir esta vez</button></div>
+      ${options.length?`<details><summary>Ya lo cargué</summary><select aria-label="Elegir gasto ya registrado" style="max-width:100%">${options.map(m=>`<option value="${escape(m.id)}">${escape(m.description||m.category)} · ${fmt(m.amount)} · ${formatDate(m.date)}</option>`).join("")}</select><button data-action="rec-link">Vincular</button></details>`:""}
+    </section>`;
+  }
+
+  resolveRecurring(button){
+    const {settings,movements}=this.state;
+    const section=button.closest("[data-recurring-key]");
+    if(!payCalendar.recurringLedger)return "";
+    const {pending,available}=payCalendar.recurringLedger(movements,settings);
+    const row=pending.find(x=>x.key===section?.dataset.recurringKey);
+    if(!row)return this.render();
+    const {key,source,label,amount,date}=row;
+    const text=label+" · "+formatDate(date)+" · "+money(amount,settings.currency);
+    const action=button.dataset.action;
+    if(action==="rec-pay"){
+      if(!confirm("¿Registrar hoy el pago de "+text+"? Si ya lo cargaste, usá «Ya lo cargué»."))return;
+      const time=new Date().toISOString();
+      movements.unshift({id:"rec-pay-"+key,type:"expense",amount,category:source.category,description:label,
+        paymentMethod:source.paymentMethod,date:todayISO(),note:"",recurring:{enabled:false},createdAt:time,updatedAt:time});
+    }else{
+      const item=action==="rec-link"?available.find(m=>m.id===section.querySelector("select")?.value):null;
+      if(action==="rec-link"&&!item)return;
+      if(!confirm(item?"¿Vincular "+money(item.amount,settings.currency)+" a "+text+" sin volver a descontarlo?":
+        "¿Omitir solo este vencimiento de "+text+" sin registrar un gasto?"))return;
+      (settings.recurringResolved||={})[key]=item?.id||true;
+    }
+    this.persist("Pendiente actualizado");
+    this.render();
+  }
+
   planSummary(){
     const {settings:s,movements:ms}=this.state, plan=s.monthPlan;
     if(!plan||plan.currency!==s.currency||(!plan.entries.length&&!plan.arrears?.length))
@@ -1376,6 +1420,7 @@ export class App {
     const saving=this.pilotPanel(pilot,pulse);
     if(this.ui.view==="month"){
       return `<div class="page-head"><h1>Mi mes</h1><button class="ghost-btn small" data-nav="dashboard">← Inicio</button></div>
+        ${this.recurringBox()}
         ${this.planSummary()}
         <div class="fd-profile">
         ${[["week","repeat","Tu semana"],["budget","target","Presupuesto"],["salary","chart","Sueldo futuro"],["history","list","Historial mensual"],["prediction","chart","Proyección"]].map(([view,sym,label])=>`<button data-nav="${view}">${icon(sym)}${label}</button>`).join("")}
@@ -1458,6 +1503,7 @@ export class App {
     const button = event.target.closest("button, [data-action], [data-nav], [data-filter-period]");
     if (!button) return;
 
+    if(["rec-pay","rec-skip","rec-link"].includes(button.dataset.action))return this.resolveRecurring(button);
     const nav = button.dataset.nav;
     if (nav) {
       this.navigate(nav);
@@ -1577,6 +1623,12 @@ export class App {
   }
 
   handleChange(event) {
+    if(event.target.matches("[data-recurring-choice]")){
+      this.ui.recurringSelection=event.target.value;
+      const box=event.target.closest("[data-recurring-key]");
+      if(box)box.outerHTML=this.recurringBox();
+      return;
+    }
     if(event.target.name==="lastBusinessDay"){
       const {form,checked}=event.target;
       form.elements.payday.disabled=checked;
@@ -1923,6 +1975,9 @@ export class App {
       updatedAt: new Date().toISOString()
     };
 
+    if(type==="expense" && movement.recurring.enabled &&
+      (!existing?.recurring?.enabled||existing.recurring.frequency!==movement.recurring.frequency))
+      (this.state.settings.recurringSince||={})[id]=todayISO();
     this.state.movements = existing
       ? this.state.movements.map((item) => (item.id === id ? movement : item))
       : [movement, ...this.state.movements];
@@ -2037,6 +2092,8 @@ export class App {
   }
 
   toggleRecurring(id) {
+    if(this.state.movements.find(m=>m.id===id)?.recurring?.paused)
+      (this.state.settings.recurringSince||={})[id]=todayISO();
     this.state.movements = this.state.movements.map((item) =>
       item.id === id ? { ...item, recurring: { ...item.recurring, paused: !item.recurring.paused } } : item
     );
