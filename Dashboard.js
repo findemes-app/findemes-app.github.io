@@ -185,6 +185,8 @@ export const Dashboard = ({ state, extraReserve=0, highlight="" }) => {
   }
   return `<div class="overview fd-report">
       ${payCard(forecast,cash,true)}
+      <details class="fd-box"><summary style="cursor:pointer;font-weight:700">Ver análisis del mes</summary>
+      <div style="display:grid;gap:14px;margin-top:14px;min-width:0">
       ${spendingHistory(movements,cash)}
       <section class="fd-box plan">
         <div class="fd-pair">${stat("Ingresos",m.monthlyIncome)}${stat("Gastos",m.spentMonth)}</div>
@@ -218,5 +220,6 @@ export const Dashboard = ({ state, extraReserve=0, highlight="" }) => {
         <div class="fd-row"><h2>Balance del mes</h2><button data-nav="history">Ver historial →</button></div>
         <div class="fd-pair">${stat("Ingresos menos gastos",m.monthDifference)}${stat("Saldo registrado",forecast.recorded)}</div>
       </section>
+      </div></details>
     </div>`;
 };

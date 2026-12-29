@@ -1,4 +1,4 @@
-import { App } from "./App.js?v=15";
+import { App } from "./App.js?v=16";
 
 const root = document.querySelector("#app");
 const app = new App(root);

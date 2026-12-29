@@ -1,12 +1,12 @@
 import * as payCalendar from "./prediction.js?v=15";
-import { Dashboard, smallPurchases } from "./Dashboard.js?v=15";
-import * as expenseUI from "./AddExpenseModal.js?v=15";
+import { Dashboard, smallPurchases } from "./Dashboard.js?v=16";
+import * as expenseUI from "./AddExpenseModal.js?v=16";
 import { AddIncomeModal } from "./AddIncomeModal.js?v=15";
 import * as historyUI from "./MovementsList.js?v=15";
 import { BudgetPanel } from "./BudgetPanel.js?v=15";
 import { PredictionPanel } from "./PredictionPanel.js?v=15";
 import { SettingsPanel } from "./SettingsPanel.js?v=15";
-import { CalculatorModal } from "./CalculatorModal.js?v=15";
+import { CalculatorModal, getCalculatorResult } from "./CalculatorModal.js?v=16";
 import { MonthlyHistoryPanel } from "./MonthlyHistoryPanel.js?v=15";
 import { AuthPanel } from "./AuthPanel.js?v=15";
 import { IndependentModePanel } from "./IndependentModePanel.js?v=15";
@@ -43,6 +43,37 @@ function weeklyPulse(data,today){
   const top=[...groups].sort((a,b)=>b[1]-a[1])[0];
   if(top&&top[1]>=totals[0]*0.4)return top[0]+" representó el "+Math.round(top[1]/totals[0]*100)+"% de tus gastos puntuales en los últimos 7 días completos.";
   return null;
+}
+
+// Keep the typed value while editing. All consumers use the same decimal representation.
+function amountValue(input){
+  const raw=input.value.trim();
+  if(!raw)return "";
+  if(/^\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/.test(raw))return raw.replaceAll(".","").replace(",",".");
+  return /^(?:\d+([.,]\d{1,2})?|[.,]\d{1,2})$/.test(raw)?raw.replace(",","."):"NaN";
+}
+function checkAmount(input){
+  const value=amountValue(input), n=Number(value);
+  const invalid=value===""?!!input.value:!Number.isSafeInteger(Math.round(n*100))||
+    (input.min!==""&&n<Number(input.min))||(input.max!==""&&n>Number(input.max))||
+    (input.step==="1"&&!Number.isInteger(n));
+  input.setCustomValidity(invalid?"Revisá el importe y los decimales.":"");
+}
+function setupAmounts(root){
+  for(const el of root.querySelectorAll('input[type=number]')){
+    if(!/^(amount|income|sum\d+|fixed|total|cash|financed|free|saving|monthlyBudget|sessionValue|fixedExpenses|variableExpenses|minimumGoal|idealGoal)$/.test(el.name)
+      &&el.form?.dataset.form!=="category-budgets"&&!["week-amount","radar-amount"].includes(el.id))continue;
+    el.type="text";el.inputMode="decimal";el.dataset.money="1";
+    el.addEventListener("input",()=>checkAmount(el));
+  }
+  for(const form of root.querySelectorAll("form")){
+    form.addEventListener("formdata",e=>{
+      for(const el of form.querySelectorAll("[data-money][name]:enabled"))
+        if(e.formData.has(el.name))e.formData.set(el.name,amountValue(el));
+    });
+  }
+  const expense=root.querySelector('[data-form=expense]');
+  if(expense)expense.addEventListener("invalid",()=>{expense.querySelector("[data-fields]").open=true},true);
 }
 
 export class App {
@@ -203,9 +234,10 @@ export class App {
         </div>
         ${(this.ui.showAuth && !this.ui.localOnly)||this.ui.guide ? "" : this.renderBottomNav()}
         ${this.renderModal()}
-        ${this.ui.toast ? `<div class="toast">${this.ui.toast}</div>` : ""}
+        ${this.ui.toast ? `<div class="toast" style="pointer-events:none">${this.ui.toast}</div>` : ""}
       </main>
     `;
+    setupAmounts(this.root);
     if(prefsOpen&&this.root.querySelector(".fd-prefs")) this.root.querySelector(".fd-prefs").open=true;
     this.root.querySelector(".auth-submit")?.insertAdjacentHTML("beforebegin",
       '<label style="display:flex;align-items:center;gap:10px"><input type="checkbox" name="remember" style="width:20px;height:20px;min-height:0">Recordarme en este dispositivo</label>');
@@ -213,7 +245,7 @@ export class App {
       const {amount,method}=this.ui.radarDraft;
       this.root.querySelector("#radar-amount").value=amount;
       this.root.querySelector("#radar-method").value=method;
-      this.root.querySelector("#radar-results").innerHTML=this.radarResults(amount,method);
+      this.root.querySelector("#radar-results").innerHTML=this.radarResults(amountValue(this.root.querySelector("#radar-amount")),method);
     }
     const panel=this.root.querySelector("#radar-live");
     if(panel) this.loadRadarLinks(panel);
@@ -621,7 +653,7 @@ export class App {
     const remaining=balance-this.savingsPilot().reserved-(p.projected-p.accumulated);
     const limited=window?window.purchaseLimited:p.budget>0 && p.difference<remaining;
     const available=Math.round(100*(window?.purchase??(limited?p.difference:remaining)));
-    const delta=available-Math.round(Number(field.value)*100);
+    const delta=available-Math.round(Number(amountValue(field))*100);
     const fmt=n=>(n/100).toLocaleString("es-AR",{style:"currency",currency:settings.currency,minimumFractionDigits:n%100?2:0});
     const title=delta<0 ? "Te faltarían" : delta===0 ? "Llegás justo" : "Te quedarían";
     output.innerHTML=`<div style="padding:22px;border-radius:18px;background:${delta<0?"#713332":"#075543"};color:white">
@@ -824,7 +856,7 @@ export class App {
     if(!matches.length)return '<p>Sin descuentos calculables para este medio en los próximos 7 días.</p><a style="color:var(--primary)" href="https://www.bancoprovincia.com.ar/" target="_blank" rel="noopener noreferrer">Consultar Banco Provincia ↗</a>';
     const eligible=matches.filter(o=>!amount||o.saving);
     const shown=eligible.length?eligible:matches.sort((a,b)=>a.min-b.min).slice(0,1);
-    return shown.map((o,i)=>{
+    const offers=shown.map((o,i)=>{
       const when=o.date===today?"Hoy":parseLocalDate(o.date).toLocaleDateString("es-AR",{weekday:"long",day:"numeric",month:"short"});
       const title=!amount?o.rate+"% de ahorro":!o.saving?"Mínimo "+fmt(o.min*100):"Podrías ahorrar "+fmt(o.saving);
       return `<article style="border:1px solid var(--line);border-radius:18px;overflow:hidden">
@@ -839,7 +871,8 @@ export class App {
           <small>${o.limit?"Tope por persona ese día: "+fmt(o.limit*100)+".":""} ${o.min?"Desde "+fmt(o.min*100)+".":""}</small>
           <a style="color:var(--primary)" href="${o.url}" target="_blank" rel="noopener noreferrer">Condiciones ↗</a>
         </details></article>`;
-    }).join("");
+    });
+    return offers[0]+(offers.length>1?`<details><summary style="padding:12px 0;cursor:pointer">Ver otras opciones (${offers.length-1})</summary><div style="display:grid;gap:12px">${offers.slice(1).join("")}</div></details>`:"");
   }
 
   radarMethods(){
@@ -1462,6 +1495,7 @@ export class App {
       "plan-rate":()=>{this.ui.guide.rate=Number(button.dataset.rate);this.render();},
       "plan-confirm":()=>this.planConfirm(button),
       "plan-item":()=>{
+        if([...button.form.querySelectorAll("[data-money]")].some(el=>el.value&&!el.reportValidity()))return;
         this.planRead(button.form);
         const items=this.ui.guide.items, label=button.dataset.label;
         const index=items.findIndex(e=>e.label===label);
@@ -1517,14 +1551,14 @@ export class App {
     if(type==="payday-update")return this.savePayday(form);
     if(type==="plan-guide") return this.planNext(form);
     if(type==="salary"){
-      const cents=k=>Math.round(Number(form.elements[k].value)*100);
+      const cents=k=>Math.round(Number(amountValue(form.elements[k]))*100);
       this.updateSettings({salaryPlan:{currency:this.state.settings.currency,income:cents("income"),fixed:cents("fixed")}},"Guardado");
       window.scrollTo(0,0);
       return;
     }
     if(type==="week-save"){
       const m=this.weeklyPlan().receipts.find(x=>x.id===form.dataset.id);
-      const n=Math.round(Number(form.elements.saving.value)*100);
+      const n=Math.round(Number(amountValue(form.elements.saving))*100);
       if(!m || !Number.isSafeInteger(n) || n<0 || n>Math.round(m.amount*100)) return;
       const pilotSavings={...this.state.settings.pilotSavings,[m.id]:n};
       if(!n) delete pilotSavings[m.id];
@@ -1583,13 +1617,23 @@ export class App {
     }
     if (target.dataset.action === "import-json" && target.files?.[0]) {
       this.importBackup(target.files[0]);
+      target.value="";
     }
   }
 
   handleInput(event) {
     if(event.target.form?.dataset.form==="expense"){
       const input=event.target;
-      if(input.name==="quick")return expenseUI.fillQuickExpense(input);
+      if(input.name==="quick"){
+        expenseUI.fillQuickExpense(input);
+        checkAmount(input.form.elements.amount);
+      }
+      const fields=input.form.elements;
+      const value=Number(amountValue(fields.amount));
+      const label=input.form.querySelector("[data-fields] summary");
+      const ready=value>0&&fields.amount.validity.valid;
+      label.textContent=ready?[fields.category.value||fields.newCategory.value||"Elegí categoría",fields.paymentMethod.value||"Elegí medio",!fields.date.value?"Elegí fecha":fields.date.value===todayISO()?"Hoy":formatDate(fields.date.value),"Editar"].join(" · "):"Cargar a mano";
+      input.form.querySelector("[type=submit]").textContent=ready?"Guardar "+value.toLocaleString("es-AR",{style:"currency",currency:this.state.settings.currency,minimumFractionDigits:Number.isInteger(value)?0:2}):"Guardar gasto";
       if(input.name==="newCategory")input.form.elements.category.required=!input.value.trim();
     }
     if(event.target.form?.dataset.form==="plan-guide"){
@@ -1603,23 +1647,23 @@ export class App {
     if(["week-amount","week-method"].includes(event.target.id)){
       const input=this.root.querySelector("#week-amount");
       const method=this.root.querySelector("#week-method").value;
-      this.ui.weekAmount=input.validity.valid?Math.round(Number(input.value)*100):0;
+      this.ui.weekAmount=input.validity.valid?Math.round(Number(amountValue(input))*100):0;
       this.root.querySelector("#week-tip").innerHTML=input.validity.valid ?
-        this.weeklyTip(this.weeklyPlan(),Math.round(Number(input.value)*100),method):"<p>Revisá el importe.</p>";
+        this.weeklyTip(this.weeklyPlan(),Math.round(Number(amountValue(input))*100),method):"<p>Revisá el importe.</p>";
       return;
     }
     if (["radar-amount","radar-method"].includes(event.target.id)) {
       const input=this.root.querySelector("#radar-amount");
       this.ui.radarDraft={amount:input.value,method:this.root.querySelector("#radar-method").value};
       this.root.querySelector("#radar-results").innerHTML=input.validity.valid
-        ? this.radarResults(input.value,this.root.querySelector("#radar-method").value)
+        ? this.radarResults(amountValue(input),this.root.querySelector("#radar-method").value)
         : "<p>Revisá el importe en pesos.</p>";
       return;
     }
     const target = event.target;
     if (target.form?.dataset.form==="plan") {
       const f=target.form.elements;
-      const cents=Math.round(Number(f.total.value)*100), count=Number(f.count.value);
+      const cents=Math.round(Number(amountValue(f.total))*100), count=Number(f.count.value);
       target.form.querySelector("output").textContent = cents>=count && count>0 && count<=120 && Number.isInteger(count)
         ? "Primera cuota · " + (Math.ceil(cents/count)/100).toLocaleString("es-AR",{style:"currency",currency:this.state.settings.currency}) : "";
     }
@@ -1628,8 +1672,9 @@ export class App {
       this.root.querySelector("#comparison").textContent="";
     }
     if (target.dataset.calc !== undefined) {
-      this.ui.calculator[target.name] = target.value;
-      this.render();
+      this.ui.calculator[target.name] = target.dataset.money?amountValue(target):target.value;
+      target.form.querySelector(".result-box strong").textContent=target.form.checkValidity()?
+        getCalculatorResult(this.ui.calculator,this.state.settings.currency):"Revisá el valor";
     }
   }
 
@@ -1890,6 +1935,12 @@ export class App {
 
   saveSettings(form) {
     const data = Object.fromEntries(new FormData(form));
+    const {settings,movements}=this.state;
+    if(data.currency!==settings.currency&&(movements.length||settings.monthPlan||settings.salaryPlan||settings.plans?.length||settings.monthlyBudget||Object.keys(settings.categoryBudgets||{}).length||Object.keys(settings.pilotDeposits||{}).length||Object.entries(settings.independentMode||{}).some(([key,v])=>key!=="attendanceRate"&&v>0))){
+      form.elements.currency.value=settings.currency;
+      alert("Ya tenés datos en "+settings.currency+". Cambiar la moneda alteraría los importes.");
+      return;
+    }
     this.updateSettings({
       currency: data.currency || "ARS",
       monthlyBudget: Number(data.monthlyBudget || 0),
@@ -1900,6 +1951,7 @@ export class App {
   saveBudgetFromScreen() {
     const budgetForm = this.root.querySelector('[data-form="budget"]');
     const categoryForm = this.root.querySelector('[data-form="category-budgets"]');
+    if(!budgetForm?.reportValidity()||!categoryForm?.reportValidity())return;
     const monthlyBudget = budgetForm ? Number(new FormData(budgetForm).get("monthlyBudget") || 0) : this.state.settings.monthlyBudget;
     const categoryBudgets = { ...this.state.settings.categoryBudgets };
     if (categoryForm) {
@@ -2001,13 +2053,42 @@ export class App {
 
   async importBackup(file) {
     try {
+      const owner=this.state,session=this.ui.cloudSession;
       const text = await file.text();
-      this.state = normalizeState(JSON.parse(text));
-      this.trackPlan();
-      this.persist("Backup importado");
-      this.render();
+      if(owner!==this.state||session!==this.ui.cloudSession||this.ui.showAuth)return;
+      if(session?.dirty)return alert("Primero sincronizá los cambios pendientes.");
+      const raw=JSON.parse(text);
+      const validDate=d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&new Date(d).toISOString().slice(0,10)===d;
+      const cfg=raw?.settings;
+      if(!Array.isArray(raw?.movements)||!["ARS","USD","BRL","CLP","EUR","UYU"].includes(cfg?.currency)||
+        !Array.isArray(cfg.categories)||!cfg.categories.every(x=>typeof x==="string")||
+        !Array.isArray(cfg.paymentMethods)||!cfg.paymentMethods.every(x=>typeof x==="string")||
+        !raw.movements.every(m=>m&&typeof m.id==="string"&&m.id&&["expense","income"].includes(m.type)&&
+          Number.isFinite(m.amount)&&m.amount>0&&validDate(m.date))||
+        new Set(raw.movements.map(m=>m.id)).size!==raw.movements.length||
+        (cfg.monthPlan&&!Array.isArray(cfg.monthPlan.entries))||
+        (cfg.plans&&!Array.isArray(cfg.plans))||(cfg.cards&&!Array.isArray(cfg.cards)))throw Error();
+      if(cfg.monthPlan&&!cfg.monthPlan.entries.every(x=>x&&["income","expense"].includes(x.type)&&
+        typeof x.label==="string"&&Number.isSafeInteger(x.cents)&&x.cents>=0))throw Error();
+      if(cfg.plans&&!cfg.plans.every(x=>x&&validDate(x.first)&&Number.isSafeInteger(x.cents)&&
+        Number.isInteger(x.count)&&x.count>0&&x.count<=120&&x.cents>=x.count))throw Error();
+      const next=normalizeState(raw);
+      const rolled=payCalendar.rollPlan(next.movements,next.settings);
+      if(rolled)next.settings.monthPlan=rolled;
+      getPrediction(next.movements,next.settings);
+      if(!confirm("¿Reemplazar los "+this.state.movements.length+" movimientos actuales y la configuración por la copia de "+next.movements.length+" movimientos en "+cfg.currency+"? Se descargará una copia previa."))return;
+      exportJSON(this.state);
+      const previous=this.state;
+      try{
+        this.state=next;
+        this.render();
+        if(session)await this.persist("Backup importado");
+        else if(!saveState(next).ok)throw Error();
+        else this.toast("Backup importado");
+        this.render();
+      }catch(error){this.state=previous;this.render();throw error;}
     } catch {
-      this.toast("No se pudo importar el backup");
+      alert("No se pudo importar. Revisá que sea una copia válida de Fin de Mes.");
     }
   }
 
@@ -2043,7 +2124,7 @@ export class App {
     window.clearTimeout(this.toastTimer);
     this.toastTimer = window.setTimeout(() => {
       this.ui.toast = "";
-      if(this.ui.view==="dashboard" && !this.ui.showAuth) this.root.querySelector(".toast")?.remove(); else this.render();
+      this.root.querySelector(".toast")?.remove();
     }, 2200);
   }
 
