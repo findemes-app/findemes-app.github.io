@@ -19,6 +19,8 @@ export const AddExpenseModal = ({ settings, movement }) => {
             <input name="quick" maxlength="180" autocomplete="off" enterkeyhint="done" placeholder="25 lucas en nafta con Visa" style="font-size:16px">
             <span role="status" data-quick-status></span>
           </label>`}
+          <details data-fields ${editing?"open":""}><summary style="cursor:pointer;padding:10px 0">Cargar a mano</summary>
+          <div class="form-stack">
           <label>Monto
             <input name="amount" inputmode="decimal" type="number" min="0.01" step="0.01" required placeholder="0" value="${movement?.amount || ""}" />
           </label>
@@ -64,6 +66,7 @@ export const AddExpenseModal = ({ settings, movement }) => {
               <option value="monthly" ${!recurring.frequency || recurring.frequency === "monthly" ? "selected" : ""}>Mensual</option>
             </select>
           </div>
+          </div></details>
           </div></details>
           <button class="primary-btn" type="submit">${icon("check")} Guardar gasto</button>
         </form>
