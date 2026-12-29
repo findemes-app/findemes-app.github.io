@@ -1,14 +1,9 @@
 {
-  "updated": "2026-12-28T17:06:09.285299-03:00",
+  "updated": "2026-12-29T14:20:19.311083-03:00",
   "failed": [
     "MODO"
   ],
   "candidates": [
-    {
-      "source": "Cuenta DNI",
-      "name": "Día",
-      "url": "https://www.bancoprovincia.com.ar/cuentadni/contenidos/cdniBeneficios/detalle/dia"
-    },
     {
       "source": "Cuenta DNI",
       "name": "Nini",
@@ -41,30 +36,6 @@
     }
   ],
   "offers": [
-    {
-      "date": "2026-12-28",
-      "name": "Día",
-      "url": "https://www.bancoprovincia.com.ar/cuentadni/contenidos/cdniBeneficios/detalle/dia",
-      "methods": [
-        "dni"
-      ],
-      "rate": 10,
-      "min": 0,
-      "limit": 0,
-      "how": "En el local con Clave DNI y dinero en cuenta. Consumo familiar."
-    },
-    {
-      "date": "2026-12-28",
-      "name": "Día",
-      "url": "https://www.bancoprovincia.com.ar/cuentadni/contenidos/cdniBeneficios/detalle/dia",
-      "methods": [
-        "nfc"
-      ],
-      "rate": 20,
-      "min": 0,
-      "limit": 0,
-      "how": "Presencial con Visa crédito NFC en Cuenta DNI para Android. Consumo familiar."
-    },
     {
       "date": "2026-12-29",
       "name": "Nini",
