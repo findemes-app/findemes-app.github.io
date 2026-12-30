@@ -10,12 +10,13 @@ import {
   monthKey
 } from "./dateUtils.js?v=15";
 
-export const money = (value, currency = "ARS") =>
-  new Intl.NumberFormat("es-AR", {
-    style: "currency",
-    currency,
-    maximumFractionDigits: 0
-  }).format(Number.isFinite(value) ? value : 0);
+export const money = (value, currency = "ARS") => {
+  const n = Number.isFinite(value) ? value : 0;
+  const digits = Math.round(Math.abs(n) * 100) % 100 ? 2 : 0;
+  return new Intl.NumberFormat("es-AR", {
+    style: "currency", currency, minimumFractionDigits: digits, maximumFractionDigits: 2
+  }).format(n);
+};
 
 export const sortByDateDesc = (movements) =>
   [...movements].sort((a, b) => `${b.date}${b.createdAt}`.localeCompare(`${a.date}${a.createdAt}`));
