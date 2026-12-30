@@ -1,3 +1,4 @@
+import {creditFields} from "./control.js?v=22";
 import { icon } from "./icons.js?v=15";
 import { todayISO, toISODate } from "./dateUtils.js?v=15";
 
@@ -41,6 +42,7 @@ export const AddExpenseModal = ({ settings, movement }) => {
               </select>
             </label>
           </div>
+          ${editing?"":creditFields(settings)}
           <label>Descripción opcional
             <input name="description" type="text" placeholder="Ej: cafe, farmacia, nafta" value="${movement?.description || ""}" />
           </label>
