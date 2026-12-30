@@ -1,23 +1,25 @@
+import {savingsFor, profileOf, isVariable, serviceKey, invoiceValue, centsOf, receivables} from "./finance.js?v=1";
+import {profiles, collections, collect, registerGoal, invoiceFor, suggestBill, savingsPanel} from "./planTools.js?v=1";
 import { setupReceipt } from "./receipt.js?v=1";
 import { amountValue, setupAmounts, setAmount } from "./amounts.js?v=1";
-import * as payCalendar from "./prediction.js?v=15";
-import { Dashboard, smallPurchases } from "./Dashboard.js?v=16";
-import * as expenseUI from "./AddExpenseModal.js?v=16";
-import { AddIncomeModal } from "./AddIncomeModal.js?v=15";
+import * as payCalendar from "./prediction.js?v=21";
+import { Dashboard, smallPurchases } from "./Dashboard.js?v=21";
+import * as expenseUI from "./AddExpenseModal.js?v=21";
+import { AddIncomeModal } from "./AddIncomeModal.js?v=21";
 import * as historyUI from "./MovementsList.js?v=15";
 import { BudgetPanel } from "./BudgetPanel.js?v=15";
-import { PredictionPanel } from "./PredictionPanel.js?v=15";
+import { PredictionPanel } from "./PredictionPanel.js?v=21";
 import { SettingsPanel } from "./SettingsPanel.js?v=15";
 import { CalculatorModal, getCalculatorResult } from "./CalculatorModal.js?v=16";
-import { MonthlyHistoryPanel } from "./MonthlyHistoryPanel.js?v=15";
+import { MonthlyHistoryPanel } from "./MonthlyHistoryPanel.js?v=21";
 import { AuthPanel } from "./AuthPanel.js?v=15";
-import { IndependentModePanel } from "./IndependentModePanel.js?v=15";
+import { IndependentModePanel } from "./IndependentModePanel.js?v=21";
 import { icon } from "./icons.js?v=15";
-import { getDashboardMetrics, money } from "./calculations.js?v=15";
-import { getPrediction, comparePurchase, installments, firstDue } from "./prediction.js?v=15";
+import { getDashboardMetrics, money } from "./calculations.js?v=21";
+import { getPrediction, comparePurchase, installments, firstDue } from "./prediction.js?v=21";
 import { parseLocalDate, formatDate, todayISO } from "./dateUtils.js?v=15";
 import { exportCSV, exportJSON, loadState, normalizeState, resetState, saveState } from "./storage.js?v=15";
-import { normalizeIndependentMode } from "./independentMode.js?v=15";
+import { normalizeIndependentMode } from "./independentMode.js?v=21";
 import {
   CLOUD_CONFIG, cloudSignIn,
   cloudSignOut,
@@ -31,7 +33,7 @@ import {
 function weeklyPulse(data,today){
   const groups=new Map(),totals=[0,0],counts=[0,0];
   for(const m of data?.movements||[]){
-    if(m.type!=="expense"||m.recurring?.enabled||/^(plan-|cuota-)/.test(m.id)||!(m.amount>0))continue;
+    if(m.type!=="expense"||m.category==="Ahorro"||m.recurring?.enabled||/^(plan-|cuota-)/.test(m.id)||!(m.amount>0))continue;
     const age=(Date.parse(today)-Date.parse(m.date))/86400000;
     if(!(age>=1&&age<=14))continue;
     const i=age<=7?0:1;
@@ -99,7 +101,7 @@ export class App {
     window.setInterval(()=>this.retryPending(),60000);
     const token=loadCloudSession();
     if(token) this.restoreCloudSession(token);
-    document.title="FindeMes 2.0";
+    document.title="Fin de Mes 2.1";
     this.render();
     this.root.addEventListener("click", (event) => this.handleClick(event));
     this.root.addEventListener("toggle",event=>{
@@ -119,7 +121,7 @@ export class App {
 
   viewFromHash() {
     const view = window.location.hash.replace("#", "");
-    return ["month","salary","week","directory", "radar", "simulate", "cards", "dashboard", "movements", "budget", "prediction", "history", "settings"].includes(view) ? view : "dashboard";
+    return ["month","collections","salary","week","directory", "radar", "simulate", "cards", "dashboard", "movements", "budget", "prediction", "history", "settings"].includes(view) ? view : "dashboard";
   }
 
   applyHistoryState() {
@@ -260,8 +262,9 @@ export class App {
     const entries=Object.entries(s.pilotDeposits||{}).filter(([id,n])=>/^[A-Z]{3}$/.test(currency)&&id.startsWith(currency+"-")&&/^\d{4}-\d{2}-\d{2}$/.test(id.slice(currency.length+1))&&Number.isSafeInteger(n)&&n>0).sort(([a],[b])=>b.localeCompare(a));
     const total=entries.reduce((v,[,n])=>v+n,0);
     const current=entries.reduce((v,[id,n])=>id.startsWith(currency+"-"+month)?v+n:v,0);
-    const target=s.monthPlan?.currency===currency?Math.round((s.salaryPlan?.income||0)*(s.monthPlan.rate||0)/100):0;
-    const reserved=(total+target)/100;
+    const goal=savingsFor(all,s);
+    const target=goal.remaining;
+    const reserved=goal.reserve/100;
     const p=getPrediction(all,s),m=getDashboardMetrics(all,s);
     const future=all.reduce((v,x)=>v+(x.type==="income"&&x.date>today?x.amount:0),0);
     const next=new Date();next.setDate(1);next.setMonth(next.getMonth()+1);
@@ -281,7 +284,8 @@ export class App {
     const ready=!summary?.review&&!summary?.pending&&/^[A-Z]{3}$/.test(currency)&&sample.length>=3&&all.some(x=>x.type==="income"&&x.date.startsWith(month)&&x.date<=today)&&
       !all.some(x=>x.date>today&&x.type==="income")&&!s.pilotDeposits?.[key]&&s.pilotSkip!==key;
     const unit=currency==="ARS"?100:1;
-    const amount=ready?Math.floor(Math.max(0,Math.min(margin*.1,m.monthlyIncome*.01,(summary?.purchase??Infinity)*.1))/unit)*unit*100:0;
+    const proposed=ready?Math.floor(Math.max(0,Math.min(margin*.1,m.monthlyIncome*.01,(summary?.purchase??Infinity)*.1))/unit)*unit*100:0;
+    const amount=goal.rate?Math.min(goal.remaining,proposed):proposed;
     return {entries,total,current,amount,key,reserved,sample};
   }
 
@@ -1012,13 +1016,16 @@ export class App {
     const now=parseLocalDate(todayISO());
     const saved=settings.salaryPlan?.currency===cur?settings.salaryPlan:{};
     const income=saved.income||0, fixed=saved.fixed||0;
+    const goal=Math.round(income*(settings.monthPlan?.rate||0)/100);
     const pending=installments(settings,movements).filter(r=>!r.paid);
     const months=Array.from({length:7},(_,i)=>{
       const d=new Date(now.getFullYear(),now.getMonth()+i,1);
       const key=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0");
       const dues=pending.filter(r=>r.date.startsWith(key));
       const cards=dues.reduce((a,r)=>a+r.cents,0);
-      return {name:d.toLocaleDateString("es-AR",{month:"long",year:"numeric"}),dues,cards,free:income-fixed-cards};
+      const rows=payCalendar.monthlyPlan(movements,settings,d).filter(r=>r.type==="expense");
+      const costs=rows.length?rows.reduce((a,r)=>a+r.cents,0):fixed;
+      return {name:d.toLocaleDateString("es-AR",{month:"long",year:"numeric"}),dues,cards,costs,missing:rows.some(r=>!r.cents),free:income-costs-cards-goal};
     });
     const form=settings.monthPlan?.currency===cur?'<button class="ghost-btn" data-action="plan-start">Editar mi plan mensual</button>':`<form class="form-stack" data-form="salary">
       <label>Sueldo neto mensual<input required name="income" inputmode="decimal" type="number" min="0.01" step="0.01" max="99999999999" placeholder="0" value="${income/100||""}"></label>
@@ -1027,13 +1034,13 @@ export class App {
     return `<div class="page-head"><h1 style="font-size:1.55rem">Tu sueldo futuro</h1><button class="ghost-btn small" data-nav="dashboard">Inicio</button></div>
       <div class="overview" style="display:flex;flex-direction:column;width:min(100%,620px);margin:auto">
       ${!income?`<section class="fd-box">${form}</section>`:`
-      <details class="card"><summary style="cursor:pointer">Sueldo ${fmt(income)} · Fijos ${fmt(fixed)} · Editar</summary>${form}</details>
+      <details class="card"><summary style="cursor:pointer">Sueldo ${fmt(income)}${goal?" · Ahorro "+fmt(goal):""} · Editar</summary>${form}</details>
       ${months.slice(1).map((m,i)=>{
         const change=i?months[i].cards-m.cards:0;
-        const percent=Math.round((fixed+m.cards)*100/income);
+        const percent=Math.round((m.costs+m.cards+goal)*100/income);
         return `<section class="${i?"fd-box":"balance"}" style="gap:9px">
           <div class="fd-row"><b style="text-transform:capitalize">${m.name}</b><span>${percent}% comprometido</span></div>
-          <strong style="font-size:1.5rem;${m.free<0?'color:'+(i?'var(--danger)':'#ffccbb'):''}">${m.free<0?"Te faltan":"Te quedan"} ${fmt(Math.abs(m.free))}</strong>
+          <strong style="font-size:1.5rem;${m.free<0?'color:'+(i?'var(--danger)':'#ffccbb'):''}">${m.missing?"Falta estimar gastos":(m.free<0?"Te faltan ":"Te quedan ")+fmt(Math.abs(m.free))}</strong>
           <div style="background:#92ad9e42;border-radius:10px;overflow:hidden"><div style="height:8px;width:${Math.min(100,percent)}%;background:${m.free<0?"#ed735d":i?"#159c76":"#ccfa99"}"></div></div>
           ${change>0?`<b>Se liberan ${fmt(change)}</b>`:""}
           ${m.dues.length?`<details><summary>Cuotas · ${fmt(m.cards)}</summary>${m.dues.map(r=>`<div class="fd-row"><span>${String(r.plan.label).replaceAll("&","&amp;").replaceAll("<","&lt;")} · ${r.number}/${r.plan.count}</span><b>${fmt(r.cents)}</b></div>`).join("")}</details>`:"<span>Sin cuotas cargadas</span>"}
@@ -1086,9 +1093,14 @@ export class App {
     const salary=plan?.entries.find(e=>e.type==="income");
     const recent=movements.filter(m=>m.type==="income" && /sueldo|salario/i.test(m.description)).sort((a,b)=>b.date.localeCompare(a.date))[0];
     const items=plan?.entries.filter(e=>e.type==="expense").map(e=>({...e})) || [];
+    for(const e of items){
+      e.variable=isVariable(e);
+      const current=invoiceValue(plan,e,todayISO().slice(0,7),movements);
+      if(e.variable&&current&&!current.invoiced)e.cents=current.cents;
+    }
     if(!plan && old.fixed) items.push({label:"Otros fijos",key:"previous",cents:old.fixed,day:0,type:"expense"});
     this.ui.paydayNotice=false;
-    this.ui.guide={step:1,income:salary?.cents??old.income??Math.round((recent?.amount||0)*100),
+    this.ui.guide={step:1,profile:profileOf(settings),income:salary?.cents??old.income??Math.round((recent?.amount||0)*100),
       lastBusinessDay:salary?.lastBusinessDay??settings.paySchedule?.lastBusinessDay??false,
       day:salary?.day||settings.paySchedule?.day||Number(recent?.date.slice(-2))||1,items,rate:plan?.rate||0};
     this.render();
@@ -1096,32 +1108,42 @@ export class App {
 
   planGuide(){
     const d=this.ui.guide;
-    const tags=["Alquiler","Expensas","Luz","Gas","Agua","Internet","Celular","Seguro","Gimnasio","Streaming","Prepaga","Educación","Otros fijos"];
+    const tags=["Alquiler","Expensas","Luz","Gas","Agua","Internet","Celular","Seguro","Gimnasio","Streaming","Prepaga","Educación",...(d.profile==="salary"?[]:["Monotributo","Ingresos Brutos"]),"Otros fijos"];
     const escape=s=>String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll('"',"&quot;");
     const field=(name,value)=>`<input name="${name}" type="number" inputmode="decimal" min="0" max="99999999999" step="0.01" placeholder="Importe" value="${value/100||""}">`;
-    const total=d.items.reduce((v,i)=>v+i.cents,0);
+    const total=d.items.reduce((v,i)=>v+(i.paidBefore?0:i.cents),0);
     const fmt=c=>money(c/100,this.state.settings.currency);
+    const salary=d.profile!=="independent";
     const reserved=Math.round(d.income*d.rate/100);
     return `<div class="card" style="max-width:520px;width:100%;margin:auto">
       <div class="section-head"><strong>Tu plan · ${d.step}/3</strong><button class="ghost-btn small" data-action="plan-skip">Ahora no</button></div>
       <progress style="width:100%;accent-color:#087156" max="3" value="${d.step}"></progress>
       <form class="form-stack" data-form="plan-guide">
-      ${d.step===1?`<h2>¿Cuánto cobrás?</h2>
-        <p style="margin:0;color:var(--muted)">Calculá cuánto te queda cada mes.</p>
-        <label>Sueldo neto mensual${field("income",d.income)}</label>
-        ${this.paydayFields(d)}`:
+      ${d.step===1?`${profiles(d.profile)}
+        ${salary?`<label>Sueldo neto mensual${field("income",d.income)}</label>
+        ${this.paydayFields(d)}`:""}`:
         d.step===2?`<h2>¿Qué pagás todos los meses?</h2>
         <div class="chip-row" style="flex-wrap:wrap;overflow:visible">${tags.map((label,i)=>{
           const on=d.items.some(x=>x.label===label);
           return `<button type="button" class="chip" aria-pressed="${on}" style="${on?"background:#075543;color:white":""}" data-action="plan-item" data-label="${label}">${on?"✓ ":"+ "}${label}</button>`;
         }).join("")}</div>
-        ${d.items.map((item,i)=>`<label>${escape(item.label)}${tags.includes(item.label)?"":`<button type="button" class="ghost-btn small" data-action="plan-item" data-label="${escape(item.label)}">Quitar</button>`}<div style="display:grid;grid-template-columns:2fr 1fr;gap:8px">${field("sum"+i,item.cents).replace('min="0"','required min="0.01"')}<input name="day${i}" aria-label="Día opcional" placeholder="Día (opcional)" type="number" inputmode="numeric" min="1" max="31" value="${item.day||""}"></div></label>`).join("")}
+        ${d.items.map((item,i)=>`<div class="fd-bill-row">
+          <div class="fd-row"><b>${escape(item.label)}</b>
+          ${tags.includes(item.label)?"":`<button type="button" class="ghost-btn small" data-action="plan-item" data-label="${escape(item.label)}">Quitar</button>`}
+          <select name="variable${i}" aria-label="Tipo de importe de ${escape(item.label)}" data-variable="${i}">
+            <option value="fixed">Fijo</option><option value="variable" ${item.variable?"selected":""}>Variable</option>
+          </select></div>
+          <div class="fd-bill-inputs">${field("sum"+i,item.cents).replace('min="0"',item.variable?'min="0"':'required min="0.01"').replace('placeholder="Importe"',item.variable?'placeholder="Estimado (opcional)"':'placeholder="Importe"')}
+          <input name="day${i}" aria-label="Día opcional" placeholder="Día" type="number" inputmode="numeric" min="1" max="31" value="${item.day||""}"></div>
+          ${item.newItem?`<label class="switch"><input type="checkbox" name="prior${i}" ${item.paidBefore?"checked":""}>Ya lo pagué este mes</label>`:""}
+          </div>`).join("")}
+
 `:
         `<h2>¿Cuánto querés ahorrar?</h2>
         <div class="chip-row">${[0,5,10,20].map(n=>`<button type="button" class="chip" data-action="plan-rate" data-rate="${n}" style="${d.rate===n?"background:#075543;color:white":""}">${n?n+"%":"Por ahora nada"}</button>`).join("")}</div>
         <label>Porcentaje<input type="number" name="rate" min="0" max="100" required value="${d.rate}"></label>
-        <div style="background:#075543;color:white;border-radius:18px;padding:20px">Después de fijos y ahorro
-          <h2 id="plan-out" style="color:white">${fmt(d.income-total-reserved)}</h2>Antes de cuotas y otros gastos</div>`}
+        <div style="background:#075543;color:white;border-radius:18px;padding:20px">${salary?"Después de gastos y ahorro":"Gastos previstos"}
+          <h2 id="plan-out" style="color:white">${fmt(salary?d.income-total-reserved:total)}</h2>${!salary?"Ahorro sobre cobros recibidos":d.items.some(e=>!e.cents)?"Faltan importes por estimar":"Antes de cuotas y otros gastos"}</div>`}
         <button class="primary-btn" type="submit">${d.step===3?"Guardar mi plan":"Continuar"}</button>
         ${d.step>1?'<button class="ghost-btn" type="button" data-action="plan-prev">← Volver</button>':""}
       </form></div>`;
@@ -1129,8 +1151,14 @@ export class App {
 
   planRead(form){
     const d=this.ui.guide, data=new FormData(form);
-    if(d.step===1){ d.income=Math.round(Number(data.get("income"))*100); d.lastBusinessDay=data.has("lastBusinessDay"); d.day=Number(form.elements.payday.value)||31; }
-    if(d.step===2) d.items.forEach((e,i)=>{e.cents=Math.round(Number(data.get("sum"+i))*100);e.day=Number(data.get("day"+i));if(e.day)delete e.timing;});
+    if(d.step===1){
+      if(form.elements.payday){ d.income=Math.round(Number(data.get("income"))*100); d.lastBusinessDay=data.has("lastBusinessDay"); d.day=Number(form.elements.payday.value)||31; }
+    }
+    if(d.step===2) d.items.forEach((e,i)=>{e.variable=data.get("variable"+i)?data.get("variable"+i)==="variable":!!e.variable;
+      if(e.newItem)e.paidBefore=data.has("prior"+i);
+      const before=e.cents;
+      e.cents=Math.round(Number(data.get("sum"+i))*100);if(e.cents!==before)e.estimateFrom=todayISO().slice(0,7);
+      e.day=Number(data.get("day"+i));if(e.day)delete e.timing;});
     if(d.step===3) d.rate=Number(data.get("rate"));
   }
 
@@ -1140,17 +1168,20 @@ export class App {
     if(d.step<3){d.step++;window.scrollTo(0,0);this.render();return;}
     this.trackPlan();
     const {settings}=this.state;
-    const expenses=d.items.filter(i=>i.cents>0);
+    const expenses=d.items.filter(i=>i.cents>0||i.variable).map(({paidBefore,newItem,...entry})=>entry);
     const entries=d.income?[{key:"income",type:"income",label:"Sueldo",day:d.day,lastBusinessDay:d.lastBusinessDay,cents:d.income},...expenses]:expenses;
     const fixed=expenses.reduce((v,e)=>v+e.cents,0);
     const previous=settings.monthPlan?.currency===settings.currency?settings.monthPlan:{};
     const links=previous.links||{};
     const monthPlan={...previous,entries,rate:d.rate,currency:settings.currency,links,trackedMonth:todayISO().slice(0,7)};
-    this.ui.checkSalary=!!d.income&&!previous.entries?.some(e=>e.type==="income");
+    for(const e of d.items.filter(i=>i.newItem&&i.paidBefore)){
+      (monthPlan.ignored||={})["plan-"+monthPlan.trackedMonth+"-"+e.key]=true;
+    }
+    this.ui.checkSalary=d.profile!=="independent"&&!!d.income&&!previous.entries?.some(e=>e.type==="income");
     this.ui.guide=null;
     this.ui.view="dashboard";
     history.replaceState({view:"dashboard"},"","#dashboard");
-    this.updateSettings({paydayReviewed:true,paySchedule:d.income?{day:d.day,lastBusinessDay:d.lastBusinessDay}:previous.entries?.some(e=>e.type==="income")?null:settings.paySchedule,monthPlan,
+    this.updateSettings({incomeProfile:d.profile,paydayReviewed:true,paySchedule:d.income?{day:d.day,lastBusinessDay:d.lastBusinessDay}:previous.entries?.some(e=>e.type==="income")?null:settings.paySchedule,monthPlan,
       salaryPlan:{currency:settings.currency,income:d.income,fixed},guideSkipped:true},"Plan mensual guardado");
     window.scrollTo(0,0);
   }
@@ -1165,6 +1196,7 @@ export class App {
     const index=date=>Number(date.slice(0,4))*12+Number(date.slice(5,7));
     const norm=x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ");
     const blocked=new Set((plan?.entries||[]).map(e=>norm(e.label)));
+    const inPlan=new Set([...blocked].map(serviceKey).filter(Boolean));
     const linked=new Set(Object.values(plan?.links||{}));
     const groups=new Map();
     for(const m of movements){
@@ -1181,11 +1213,11 @@ export class App {
     }
     for(const [name,months] of groups){
       const i=months[0].length?0:1;
-      if(skipped.includes(name)||blocked.has(name)||months[i].length!==1||months[i+1].length!==1) continue;
+      if(skipped.includes(name)||blocked.has(name)||inPlan.has(serviceKey(name))||months[i].length!==1||months[i+1].length!==1) continue;
       const a=months[i][0],b=months[i+1][0];
       const day=Number(a.date.slice(-2)), prior=Number(b.date.slice(-2));
       if(a.date>today||a.category!==b.category||Math.abs(day-prior)>3||
-        !(a.amount>0 && b.amount>0)||Math.abs(a.amount-b.amount)>b.amount*.15) continue;
+        !(a.amount>0 && b.amount>0)||(!isVariable({label:name})&&Math.abs(a.amount-b.amount)>b.amount*.15)) continue;
       return {name,label:a.description.trim(),day:day>=28?Math.max(day,prior):day,cents:Math.round(a.amount*100),paid:i===0?a.id:null};
     }
   }
@@ -1203,7 +1235,7 @@ export class App {
     const key="auto-"+crypto.randomUUID();
     const {label,day,cents,paid}=item;
     plan.trackedMonth ||= month;
-    plan.entries.push({label,day,cents,key,type:"expense"});
+    plan.entries.push({label,day,cents,key,type:"expense",variable:isVariable({label})});
     plan.links ||= {};
     if(paid) plan.links["plan-"+month+"-"+key]=paid;
     const fixed=plan.entries.reduce((v,e)=>v+(e.type==="expense"?e.cents:0),0);
@@ -1217,10 +1249,10 @@ export class App {
     const item=due||this.fixedCandidate();
     if(!item) return "";
     const label=String(item.label).replaceAll("&","&amp;").replaceAll("<","&lt;");
-    const amount=money(item.cents/100,settings.currency);
+    const amount=item.cents?money(item.cents/100,settings.currency):"Sin estimar";
     if(due) return `<button class="ghost-btn wide" data-action="fixed-open">${label} · ${amount} · ${due.date===today?"Hoy":formatDate(due.date)} →</button>`;
     return `<section class="card" style="padding:16px;overflow-wrap:anywhere">
-      <strong>¿${label} es un gasto fijo?</strong>
+      <strong>¿Pagás ${label} todos los meses?</strong>
       <p>${amount} · Cada mes, cerca del ${item.day}</p>
       <div class="fd-pair"><button class="primary-btn" data-action="fixed-add">Sí, agendar</button>
       <button class="ghost-btn" data-action="fixed-skip">Ahora no</button></div></section>`;
@@ -1251,8 +1283,9 @@ export class App {
       <small>Recurrentes por confirmar · ${pending.length}</small>
       ${pending.length>1?`<select data-recurring-choice aria-label="Elegir vencimiento" style="width:100%">${pending.map(x=>`<option value="${escape(x.key)}" ${x===r?"selected":""}>${escape(x.label)} · ${formatDate(x.date)}</option>`).join("")}</select>`:""}
       <div class="fd-row"><strong>${escape(r.label)} · ${fmt(r.amount)}</strong><span>${formatDate(r.date)}</span></div>
+      <input type="number" name="amount" value="${r.amount}" min="0.01" step="0.01" inputmode="decimal" aria-label="Importe real del pago">
       <div class="fd-pair"><button data-action="rec-pay">Registrar pago</button><button data-action="rec-skip">Omitir esta vez</button></div>
-      ${options.length?`<details><summary>Ya lo cargué</summary><select aria-label="Elegir gasto ya registrado" style="max-width:100%">${options.map(m=>`<option value="${escape(m.id)}">${escape(m.description||m.category)} · ${fmt(m.amount)} · ${formatDate(m.date)}</option>`).join("")}</select><button data-action="rec-link">Vincular</button></details>`:""}
+      ${options.length?`<details><summary>Ya lo cargué</summary><select data-rec-payment aria-label="Elegir gasto ya registrado" style="max-width:100%">${options.map(m=>`<option value="${escape(m.id)}">${escape(m.description||m.category)} · ${fmt(m.amount)} · ${formatDate(m.date)}</option>`).join("")}</select><button data-action="rec-link">Vincular</button></details>`:""}
     </section>`;
   }
 
@@ -1263,7 +1296,10 @@ export class App {
     const {pending,available}=payCalendar.recurringLedger(movements,settings);
     const row=pending.find(x=>x.key===section?.dataset.recurringKey);
     if(!row)return this.render();
-    const {key,source,label,amount,date}=row;
+    const {key,source,label,date}=row;
+    const input=section.querySelector("input[name=amount]");
+    const amount=button.dataset.action==="rec-pay"?Number(amountValue(input)):row.amount;
+    if(!amount||amount<=0||!Number.isSafeInteger(centsOf(amount)))return alert("Revisá el importe.");
     const text=label+" · "+formatDate(date)+" · "+money(amount,settings.currency);
     const action=button.dataset.action;
     if(action==="rec-pay"){
@@ -1272,7 +1308,7 @@ export class App {
       movements.unshift({id:"rec-pay-"+key,type:"expense",amount,category:source.category,description:label,
         paymentMethod:source.paymentMethod,date:todayISO(),note:"",recurring:{enabled:false},createdAt:time,updatedAt:time});
     }else{
-      const item=action==="rec-link"?available.find(m=>m.id===section.querySelector("select")?.value):null;
+      const item=action==="rec-link"?available.find(m=>m.id===section.querySelector("[data-rec-payment]")?.value):null;
       if(action==="rec-link"&&!item)return;
       if(!confirm(item?"¿Vincular "+money(item.amount,settings.currency)+" a "+text+" sin volver a descontarlo?":
         "¿Omitir solo este vencimiento de "+text+" sin registrar un gasto?"))return;
@@ -1284,11 +1320,12 @@ export class App {
 
   planSummary(){
     const {settings:s,movements:ms}=this.state, plan=s.monthPlan;
-    if(!plan||plan.currency!==s.currency||(!plan.entries.length&&!plan.arrears?.length))
+    if(!plan||plan.currency!==s.currency)
       return '<button class="ghost-btn" data-action="plan-start">Organizar mi mes →</button>';
     const rows=getPrediction(ms,s).planRows;
+    if(!rows.length)return '<button class="ghost-btn" data-action="plan-start">Editar mi plan →</button>';
     const next=rows.filter(e=>!e.done).sort((a,b)=>a.date.localeCompare(b.date));
-    const missing=rows.filter(e=>e.type==="expense"&&!e.overdue&&!e.day&&!e.timing);
+    const missing=profileOf(s)==="independent"?[]:rows.filter(e=>e.type==="expense"&&!e.overdue&&!e.day&&!e.timing);
     const fmt=n=>money(n,s.currency);
     const esc=v=>String(v||"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
     const btn=(e,a,t)=>`<button class="ghost-btn small" data-index="${rows.indexOf(e)}" data-action="plan-${a}" data-month="${todayISO().slice(0,7)}">${t}</button>`;
@@ -1296,12 +1333,16 @@ export class App {
     const renderRow=e=>{
       const options=e.options||[],when=e.overdue?e.month+" · pendiente":e.day?formatDate(e.date):"";
       return `<section data-payment style="display:grid;gap:8px;padding:14px 0;border-top:1px solid var(--line);overflow-wrap:anywhere;min-width:0">
-        <strong>${esc(e.label)} · ${fmt(e.amount)}</strong>
+        <strong>${esc(e.label)} · ${e.amount?fmt(e.amount):"Sin estimar"}${e.variable&&!e.invoiced&&e.amount?" estimado":""}</strong>
+        ${!e.possible?`<div class="fd-bill-inputs">
+          <input name="amount" type="number" inputmode="decimal" step="0.01" min="0.01" max="99999999999" value="${e.amount||""}" placeholder="Importe" aria-label="Importe de ${esc(e.label)}">
+          ${e.type==="expense"?btn(e,"invoice","Actualizar"):""}
+        </div>`:""}
         ${when?"<small>"+when+"</small>":""}
         ${e.possible?"¿Es este movimiento? "+desc(e.possible):""}
         <div style="display:flex;gap:6px;flex-wrap:wrap">
           ${btn(e,"confirm",e.possible?"Vincular registro":e.type==="income"?"Ya cobré":e.overdue?"Pagar hoy":"Ya pagué")}
-          ${e.possible?btn(e,"reject","Es otro"):""}${e.overdue?btn(e,"ignore","Ya está resuelto"):""}
+          ${e.possible?btn(e,"reject","Es otro"):""}${e.type==="expense"&&!e.possible?btn(e,"ignore",e.overdue?"Ya está resuelto":"Omitir este mes"):""}
         </div>
         ${options.length?`<details style="min-width:0"><summary>Elegir un movimiento ya cargado</summary>
         <select aria-label="Movimiento a vincular" style="max-width:100%">${options.map(m=>'<option value="'+ms.indexOf(m)+'">'+desc(m)+'</option>').join("")}</select>
@@ -1313,8 +1354,9 @@ export class App {
       <details id="monthly-pending"><summary style="padding:10px 0">${next.length?next.length+" por confirmar":"Pagos confirmados"}${missing.length?" · "+missing.length+" sin fecha":""}</summary>
       ${missing.map(e=>`<div style="padding:10px 0"><p>¿Cuándo vence ${esc(e.label)} cada mes?</p>
         <div class="fd-pair">${btn(e,"before","Antes de cobrar")}${btn(e,"after","Después de cobrar")}</div></div>`).join("")}
-      ${rows.filter(e=>!e.overdue&&!e.day&&e.timing).map(e=>`<div style="padding:8px 0">${esc(e.label)} · ${e.timing==="before"?"Antes de cobrar":"Después de cobrar"} ${btn(e,e.timing==="before"?"after":"before","Cambiar")}</div>`).join("")}
-      ${next.map(renderRow).join("")}</details></section>`;
+      ${rows.filter(e=>profileOf(s)!=="independent"&&!e.overdue&&!e.day&&e.timing).map(e=>`<div style="padding:8px 0">${esc(e.label)} · ${e.timing==="before"?"Antes de cobrar":"Después de cobrar"} ${btn(e,e.timing==="before"?"after":"before","Cambiar")}</div>`).join("")}
+      ${next.map(renderRow).join("")}
+      ${rows.filter(e=>plan.ignored?.[e.id]).map(e=>`<div class="fd-row">${esc(e.label)} · omitido ${btn(e,"restore","Restaurar")}</div>`).join("")}</details></section>`;
   }
 
   planConfirm(button){
@@ -1322,13 +1364,30 @@ export class App {
     const row=getPrediction(movements,settings).planRows[Number(button.dataset.index)];
     const a=button.dataset.action;
     if(!row||button.dataset.month!==todayISO().slice(0,7))return this.render();
+    const input=button.closest?.("[data-payment]")?.querySelector("input[name=amount]");
+    if(input&&(a==="plan-invoice"||a==="plan-confirm"&&!row.possible)){
+      if(!input.reportValidity())return;
+      const n=centsOf(amountValue(input));
+      if(!Number.isSafeInteger(n)||n<=0)return alert("Ingresá el importe real.");
+      row.amount=n/100;
+      if(a==="plan-invoice"){
+        if(!invoiceFor(this.state,row.id,n))return;
+        this.updateSettings({monthPlan:plan},"Factura actualizada · queda pendiente de pago");
+        const panel=this.root.querySelector("#monthly-pending");
+        if(panel)panel.open=true;
+        return;
+      }
+    }
     if(a==="plan-before"||a==="plan-after"){
       const entry=plan.entries.find(e=>e.key===row.key);
       if(!entry||entry.day)return;
       entry.timing=a==="plan-before"?"before":"after";
+    }else if(a==="plan-restore"){
+      if(!plan.ignored?.[row.id])return;
+      delete plan.ignored[row.id];
     }else if(row.done)return;
     else if(a==="plan-ignore"){
-      if(!row.overdue||!confirm("¿Cerrar este pendiente sin descontar dinero ni crear un pago?"))return;
+      if(row.type!=="expense"||!confirm("¿Omitir solo este vencimiento sin registrar un gasto?"))return;
       (plan.ignored||={})[row.id]=true;
     }else if(a==="plan-reject"){
       if(!row.possible)return;
@@ -1340,7 +1399,7 @@ export class App {
     }else{
       if((row.options?.length||row.overdue)&&!confirm("¿Registrar un movimiento nuevo de "+money(row.amount,settings.currency)+"? Si ya lo cargaste, cancelá y vinculalo."))return;
       const time=new Date().toISOString();
-      movements.unshift({id:row.id,type:row.type,amount:row.amount,category:row.type==="income"?"":row.label,
+      movements.unshift({id:row.id,type:row.type,amount:row.amount,category:row.type==="income"?"":isVariable(row)?"Servicios":row.label,
         description:row.label,date:todayISO(),paymentMethod:"",recurring:{enabled:false},createdAt:time,updatedAt:time});
     }
     this.ui.checkSalary=false;
@@ -1375,6 +1434,7 @@ export class App {
 
   renderView(viewState) {
     if(this.ui.guide) return this.planGuide();
+    if(this.ui.view==="collections"||this.ui.view==="salary"&&profileOf(viewState.settings)==="independent")return collections(viewState);
     if(this.ui.view==="salary") return this.salaryPanel();
     if(this.ui.view==="week") return this.weeklyPanel();
     if(this.ui.view==="directory") return this.directoryPanel();
@@ -1386,8 +1446,9 @@ export class App {
     if (this.ui.view === "prediction") return PredictionPanel({ state: {...viewState,margin:this.margin()} });
     if (this.ui.view === "history") return MonthlyHistoryPanel({ state: viewState });
     if (this.ui.view === "settings") return `<div class="fd-profile">
-      <button data-action="plan-start">${icon("target")} Mi plan mensual</button>
-      <button data-action="payday-edit">${icon("repeat")} Fecha de cobro</button>
+      <button data-action="plan-start">${icon("target")} Mi plan y tipo de ingreso</button>
+      <button data-nav="collections">${icon("wallet")} Mis cobros</button>
+      ${profileOf(viewState.settings)==="independent"?"":`<button data-action="payday-edit">${icon("repeat")} Fecha de cobro</button>`}
       <button data-action="toggle-theme">${icon(this.state.settings.theme==="dark"?"sun":"moon")} Tema ${this.state.settings.theme==="dark"?"claro":"oscuro"}</button>
       <button data-action="open-calculator">${icon("calculator")} Calculadora</button></div>
       <details class="fd-prefs"><summary>Configuración y datos</summary>${SettingsPanel({state:viewState})}</details>`;
@@ -1399,8 +1460,10 @@ export class App {
       return `<div class="page-head"><h1>Mi mes</h1><button class="ghost-btn small" data-nav="dashboard">← Inicio</button></div>
         ${this.recurringBox()}
         ${this.planSummary()}
+        ${savingsPanel(viewState)}
+        ${profileOf(viewState.settings)!=="salary"||receivables(viewState.movements,viewState.settings).length?'<button class="ghost-btn wide" data-nav="collections">Mis cobros →</button>':""}
         <div class="fd-profile">
-        ${[["week","repeat","Tu semana"],["budget","target","Presupuesto"],["salary","chart","Sueldo futuro"],["history","list","Historial mensual"],["prediction","chart","Proyección"]].map(([view,sym,label])=>`<button data-nav="${view}">${icon(sym)}${label}</button>`).join("")}
+        ${[["week","repeat","Tu semana"],["budget","target","Presupuesto"],["salary","chart","Sueldo futuro"],["history","list","Historial mensual"],["prediction","chart","Proyección"]].filter(([view])=>view!=="salary"||profileOf(viewState.settings)!=="independent").map(([view,sym,label])=>`<button data-nav="${view}">${icon(sym)}${label}</button>`).join("")}
         </div>
         ${this.fixedNotice(true)}
         ${saving?`<div class="fd-feature">${saving}</div>`:""}
@@ -1430,7 +1493,7 @@ export class App {
   renderModal() {
     const movement = this.state.movements.find((item) => item.id === this.ui.editingId);
     if (this.ui.modal === "expense") return expenseUI.AddExpenseModal({ settings: this.state.settings, movement });
-    if (this.ui.modal === "income") return AddIncomeModal({ movement });
+    if (this.ui.modal === "income") return AddIncomeModal({ movement,settings:this.state.settings });
     if (this.ui.modal === "calculator") return CalculatorModal({ settings: this.state.settings, calculator: this.ui.calculator });
     if (this.ui.modal === "independent") return IndependentModePanel({ state: this.state });
     if (this.ui.modal === "delete") return this.confirmModal("Eliminar movimiento", "Esta accion recalcula tus saldos y no se puede deshacer.", "delete-movement", "Eliminar");
@@ -1495,7 +1558,16 @@ export class App {
 
     const action = button.dataset.action;
     if (!action) return;
-    if(["plan-before","plan-after","plan-reject","plan-ignore","plan-link"].includes(action))return this.planConfirm(button);
+    if(action==="omit-collection"||action==="link-collection")return collect(this,button.form,action);
+    if(action==="invoice-only"){
+      const form=button.form, value=centsOf(amountValue(form.elements.amount));
+      if(!form.elements.amount.reportValidity())return;
+      if(!invoiceFor(this.state,form.elements.bill?.value,value))return alert("Revisá el gasto y el importe.");
+      this.ui.modal=null;
+      this.updateSettings({monthPlan:this.state.settings.monthPlan},"Factura actualizada · queda pendiente de pago");
+      return;
+    }
+    if(["plan-restore","plan-invoice","plan-before","plan-after","plan-reject","plan-ignore","plan-link"].includes(action))return this.planConfirm(button);
     if(["pilot-save","pilot-undo","pilot-skip"].includes(action))return this.pilotAction(button);
 
     if (["pay-card","settle-card","remove-card","remove-plan","undo-card"].includes(action)) return this.cardAction(action,Number(button.dataset.index));
@@ -1513,6 +1585,13 @@ export class App {
       "payday-dismiss":()=>{this.ui.paydayNotice=false;this.updateSettings({paydayReviewed:true},"Listo");},
       "payday-edit":()=>{this.ui.paydayNotice=true;this.render();window.scrollTo(0,0);},
       "plan-start":()=>this.planStart(),
+      "choose-profile":()=>{
+        const field=button.form.elements.income;
+        if(field?.value&&!field.reportValidity())return;
+        this.planRead(button.form);
+        this.ui.guide.profile=button.dataset.profile;
+        this.render();
+      },
       "plan-skip":()=>{this.ui.guide=null;this.updateSettings({guideSkipped:true,paydayReviewed:true});},
       "plan-prev":()=>{this.planRead(button.form);this.ui.guide.step--;this.render();},
       "plan-rate":()=>{this.ui.guide.rate=Number(button.dataset.rate);this.render();},
@@ -1523,7 +1602,7 @@ export class App {
         const items=this.ui.guide.items, label=button.dataset.label;
         const index=items.findIndex(e=>e.label===label);
         if(index>=0) items.splice(index,1);
-        else items.push({label,type:"expense",key:label,cents:0,day:0});
+        else items.push({label,type:"expense",key:label,cents:0,day:0,newItem:true,variable:isVariable({label})});
         this.render();
       },
       "open-directory": () => {
@@ -1578,6 +1657,8 @@ export class App {
     const type = form.dataset.form;
     if(type==="payday-update")return this.savePayday(form);
     if(type==="plan-guide") return this.planNext(form);
+    if(type==="collect"||type==="receivable")return collect(this,form,type);
+    if(type==="separate")return registerGoal(this,form);
     if(type==="salary"){
       const cents=k=>Math.round(Number(amountValue(form.elements[k]))*100);
       this.updateSettings({salaryPlan:{currency:this.state.settings.currency,income:cents("income"),fixed:cents("fixed")}},"Guardado");
@@ -1605,10 +1686,21 @@ export class App {
   }
 
   handleChange(event) {
+    if(event.target.matches("[data-variable]")){
+      const el=event.target;
+      const invalid=[...el.form.querySelectorAll("[data-money]")].find(field=>field.value&&!field.validity.valid);
+      if(invalid){el.value=this.ui.guide.items[el.dataset.variable].variable?"variable":"fixed";invalid.reportValidity();return;}
+      this.planRead(event.target.form);
+      this.render();return;
+    }
     if(event.target.matches("[data-recurring-choice]")){
       this.ui.recurringSelection=event.target.value;
       const box=event.target.closest("[data-recurring-key]");
-      if(box)box.outerHTML=this.recurringBox();
+      if(box){
+        box.outerHTML=this.recurringBox();
+        const replaced=this.root.querySelector("[data-recurring-key]");
+        if(replaced)setupAmounts(replaced);
+      }
       return;
     }
     if(event.target.name==="lastBusinessDay"){
@@ -1668,13 +1760,15 @@ export class App {
       const ready=value>0&&fields.amount.validity.valid;
       label.textContent=ready?[fields.category.value||fields.newCategory.value||"Elegí categoría",fields.paymentMethod.value||"Elegí medio",!fields.date.value?"Elegí fecha":fields.date.value===todayISO()?"Hoy":formatDate(fields.date.value),"Editar"].join(" · "):"Cargar a mano";
       input.form.querySelector("[type=submit]").textContent=ready?"Guardar "+value.toLocaleString("es-AR",{style:"currency",currency:this.state.settings.currency,minimumFractionDigits:Number.isInteger(value)?0:2}):"Guardar gasto";
+      suggestBill(input.form,this.state);
       if(input.name==="newCategory")input.form.elements.category.required=!input.value.trim();
     }
     if(event.target.form?.dataset.form==="plan-guide"){
       if(event.target.name==="rate"){
         this.planRead(event.target.form);
         const d=this.ui.guide;
-        this.root.querySelector("#plan-out").textContent=money((d.income-Math.round(d.income*d.rate/100)-d.items.reduce((s,e)=>s+e.cents,0))/100,this.state.settings.currency);
+        if(d.profile==="independent")return;
+        this.root.querySelector("#plan-out").textContent=money((d.income-Math.round(d.income*d.rate/100)-d.items.reduce((s,e)=>s+(e.paidBefore?0:e.cents),0))/100,this.state.settings.currency);
       }
       return;
     }
@@ -1731,7 +1825,7 @@ export class App {
     this.ui.guide=null;
     this.syncPulse();
     const {settings,movements}=this.state;
-    this.ui.paydayNotice=!settings.paydayReviewed&&!!(settings.monthPlan||settings.guideSkipped||settings.salaryPlan||settings.plans?.length||movements.length);
+    this.ui.paydayNotice=profileOf(settings)!=="independent"&&!settings.paydayReviewed&&!!(settings.monthPlan||settings.guideSkipped||settings.salaryPlan||settings.plans?.length||movements.length);
     if(!settings.monthPlan&&!settings.guideSkipped&&!settings.salaryPlan&&!settings.plans?.length&&!movements.length&&this.ui.view==="dashboard") return this.planStart();
     this.render();
   }
@@ -1933,6 +2027,27 @@ export class App {
     }
 
     const id = form.dataset.id || crypto.randomUUID();
+    const s=this.state.settings;
+    if(type==="expense"&&!form.dataset.id&&data.category==="Ahorro"&&
+       this.margin().savings.confirmed>0&&!confirm("Si ya separaste esta plata en Mi ahorro, cancelá. ¿Es otro ahorro?")){
+      this.ui.saving=false;return;
+    }
+    if(type==="expense"&&!form.dataset.id&&data.bill&&!data.recurringEnabled){
+      const row=payCalendar.monthlyPlan(this.state.movements,s).find(e=>e.id===data.bill&&!e.done&&e.type==="expense");
+      if(!row||!confirm("¿Registrar el pago de "+money(amount,s.currency)+" y vincularlo a "+row.label+" de "+row.month+"?")){
+        this.ui.saving=false;
+        return;
+      }
+      if(row.possible&&!confirm("Hay un registro parecido. Para vincularlo sin duplicar, cancelá y revisá Mi mes. ¿Registrar otro pago?")){
+        this.ui.saving=false;return;
+      }
+      (s.monthPlan.links||={})[row.id]=id;
+    }
+    if(type==="income"&&data.goalPreference){
+      // Conservar esta preferencia sin cambiar el formato histórico de los movimientos.
+      if(data.includeGoal)delete s.excludeFromGoal?.[id];
+      else(s.excludeFromGoal||={})[id]=true;
+    }
     const existing = this.state.movements.find((item) => item.id === id);
     const newCategory = String(data.newCategory || "").trim();
     if (type === "expense" && newCategory) this.ensureCategory(newCategory);
@@ -1973,7 +2088,7 @@ export class App {
   saveSettings(form) {
     const data = Object.fromEntries(new FormData(form));
     const {settings,movements}=this.state;
-    if(data.currency!==settings.currency&&(movements.length||settings.monthPlan||settings.salaryPlan||settings.plans?.length||settings.monthlyBudget||Object.keys(settings.categoryBudgets||{}).length||Object.keys(settings.pilotDeposits||{}).length||Object.entries(settings.independentMode||{}).some(([key,v])=>key!=="attendanceRate"&&v>0))){
+    if(data.currency!==settings.currency&&(Object.keys(settings.receivables||{}).length||movements.length||settings.monthPlan||settings.salaryPlan||settings.plans?.length||settings.monthlyBudget||Object.keys(settings.categoryBudgets||{}).length||Object.keys(settings.pilotDeposits||{}).length||Object.entries(settings.independentMode||{}).some(([key,v])=>key!=="attendanceRate"&&v>0))){
       form.elements.currency.value=settings.currency;
       alert("Ya tenés datos en "+settings.currency+". Cambiar la moneda alteraría los importes.");
       return;
@@ -2011,7 +2126,7 @@ export class App {
       this.toast("El porcentaje no puede superar 100%");
       return;
     }
-    this.updateSettings({ independentMode: normalizeIndependentMode(data) }, "Modo monotributista guardado");
+    this.updateSettings({ independentPeriod:todayISO().slice(0,7),independentMode: normalizeIndependentMode(data) }, "Simulación actualizada");
   }
 
   addCategory(form) {
@@ -2050,6 +2165,11 @@ export class App {
   }
 
   deleteMovement() {
+    const s=this.state.settings;
+    for(const map of [s.monthPlan?.links,s.recurringResolved,s.receivedFor]){
+      for(const [key,id] of Object.entries(map||{}))if(id===this.ui.editingId)delete map[key];
+    }
+    delete s.excludeFromGoal?.[this.ui.editingId];
     this.state.movements = this.state.movements.filter((item) => item.id !== this.ui.editingId);
     this.persist("Movimiento eliminado");
     this.ui.modal = null;
