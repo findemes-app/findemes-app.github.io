@@ -1,3 +1,4 @@
+import { setupReceipt } from "./receipt.js?v=1";
 import { amountValue, setupAmounts, setAmount } from "./amounts.js?v=1";
 import * as payCalendar from "./prediction.js?v=15";
 import { Dashboard, smallPurchases } from "./Dashboard.js?v=16";
@@ -171,6 +172,7 @@ export class App {
   }
 
   render() {
+    this.stopReceipt?.();
     const metrics = getDashboardMetrics(this.state.movements, this.state.settings);
     const viewState = {
       ...this.state,
@@ -208,6 +210,7 @@ export class App {
       </main>
     `;
     setupAmounts(this.root);
+    this.stopReceipt=setupReceipt(this.root,this.state);
     if(prefsOpen&&this.root.querySelector(".fd-prefs")) this.root.querySelector(".fd-prefs").open=true;
     this.root.querySelector(".auth-submit")?.insertAdjacentHTML("beforebegin",
       '<label style="display:flex;align-items:center;gap:10px"><input type="checkbox" name="remember" style="width:20px;height:20px;min-height:0">Recordarme en este dispositivo</label>');
