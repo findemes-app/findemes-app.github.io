@@ -1,3 +1,4 @@
+import { amountValue, setupAmounts, setAmount } from "./amounts.js?v=1";
 import * as payCalendar from "./prediction.js?v=15";
 import { Dashboard, smallPurchases } from "./Dashboard.js?v=16";
 import * as expenseUI from "./AddExpenseModal.js?v=16";
@@ -43,37 +44,6 @@ function weeklyPulse(data,today){
   const top=[...groups].sort((a,b)=>b[1]-a[1])[0];
   if(top&&top[1]>=totals[0]*0.4)return top[0]+" representó el "+Math.round(top[1]/totals[0]*100)+"% de tus gastos puntuales en los últimos 7 días completos.";
   return null;
-}
-
-// Keep the typed value while editing. All consumers use the same decimal representation.
-function amountValue(input){
-  const raw=input.value.trim();
-  if(!raw)return "";
-  if(/^\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/.test(raw))return raw.replaceAll(".","").replace(",",".");
-  return /^(?:\d+([.,]\d{1,2})?|[.,]\d{1,2})$/.test(raw)?raw.replace(",","."):"NaN";
-}
-function checkAmount(input){
-  const value=amountValue(input), n=Number(value);
-  const invalid=value===""?!!input.value:!Number.isSafeInteger(Math.round(n*100))||
-    (input.min!==""&&n<Number(input.min))||(input.max!==""&&n>Number(input.max))||
-    (input.step==="1"&&!Number.isInteger(n));
-  input.setCustomValidity(invalid?"Revisá el importe y los decimales.":"");
-}
-function setupAmounts(root){
-  for(const el of root.querySelectorAll('input[type=number]')){
-    if(!/^(amount|income|sum\d+|fixed|total|cash|financed|free|saving|monthlyBudget|sessionValue|fixedExpenses|variableExpenses|minimumGoal|idealGoal)$/.test(el.name)
-      &&el.form?.dataset.form!=="category-budgets"&&!["week-amount","radar-amount"].includes(el.id))continue;
-    el.type="text";el.inputMode="decimal";el.dataset.money="1";
-    el.addEventListener("input",()=>checkAmount(el));
-  }
-  for(const form of root.querySelectorAll("form")){
-    form.addEventListener("formdata",e=>{
-      for(const el of form.querySelectorAll("[data-money][name]:enabled"))
-        if(e.formData.has(el.name))e.formData.set(el.name,amountValue(el));
-    });
-  }
-  const expense=root.querySelector('[data-form=expense]');
-  if(expense)expense.addEventListener("invalid",()=>{expense.querySelector("[data-fields]").open=true},true);
 }
 
 export class App {
@@ -243,7 +213,7 @@ export class App {
       '<label style="display:flex;align-items:center;gap:10px"><input type="checkbox" name="remember" style="width:20px;height:20px;min-height:0">Recordarme en este dispositivo</label>');
     if(this.ui.view==="radar" && this.ui.radarDraft && this.root.querySelector("#radar-amount")){
       const {amount,method}=this.ui.radarDraft;
-      this.root.querySelector("#radar-amount").value=amount;
+      setAmount(this.root.querySelector("#radar-amount"), amount);
       this.root.querySelector("#radar-method").value=method;
       this.root.querySelector("#radar-results").innerHTML=this.radarResults(amountValue(this.root.querySelector("#radar-amount")),method);
     }
@@ -1660,7 +1630,7 @@ export class App {
       const amount=input.value;
       this.persist("Medio de pago guardado");
       const fresh=this.root.querySelector("#week-amount");
-      if(fresh!==input){fresh.value=amount;this.handleInput({target:fresh});}
+      if(fresh!==input){setAmount(fresh, amount);this.handleInput({target:fresh});}
       return;
     }
     const target = event.target;
@@ -1687,7 +1657,7 @@ export class App {
       const input=event.target;
       if(input.name==="quick"){
         expenseUI.fillQuickExpense(input);
-        checkAmount(input.form.elements.amount);
+        setAmount(input.form.elements.amount, input.form.elements.amount.value);
       }
       const fields=input.form.elements;
       const value=Number(amountValue(fields.amount));
