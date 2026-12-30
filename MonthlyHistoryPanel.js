@@ -1,5 +1,5 @@
 import { icon } from "./icons.js?v=15";
-import { monthlySummaries, money } from "./calculations.js?v=15";
+import { monthlySummaries, money } from "./calculations.js?v=21";
 
 export const MonthlyHistoryPanel = ({ state }) => {
   const summaries = monthlySummaries(state.movements, state.settings);
@@ -43,9 +43,9 @@ const monthRow = (summary, currency) => `
       <strong>${money(summary.expenses, currency)}</strong>
     </div>
     <div class="${summary.balance >= 0 ? "positive" : "negative"}">
-      <small>Ahorro</small>
+      <small>Resultado</small>
       <strong>${money(summary.balance, currency)}</strong>
-      <em>${Math.round(summary.savingsRate)}%</em>
+
     </div>
   </article>
 `;

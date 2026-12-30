@@ -7,6 +7,7 @@ import {
   isSameDay,
   isThisMonth,
   isThisWeek,
+  toISODate,
   monthKey
 } from "./dateUtils.js?v=15";
 
@@ -24,22 +25,23 @@ export const sortByDateDesc = (movements) =>
 export const totalByType = (movements, type) =>
   movements.filter((item) => item.type === type).reduce((sum, item) => sum + Number(item.amount || 0), 0);
 
+export const spending = item => item.type==="expense"&&item.category!=="Ahorro";
 export const getBalance = (movements) => totalByType(movements, "income") - totalByType(movements, "expense");
 
 export const getDashboardMetrics = (movements, settings, reference = new Date()) => {
-  const monthExpenses = movements.filter((item) => item.type === "expense" && isThisMonth(item.date, reference));
+  const monthExpenses = movements.filter((item) => spending(item) && isThisMonth(item.date, reference));
   const monthIncome = movements.filter((item) => item.type === "income" && isThisMonth(item.date, reference));
   const spentMonth = totalByType(monthExpenses, "expense");
-  const monthlyIncome = totalByType(monthIncome, "income");
+  const monthlyIncome = totalByType(monthIncome.filter(m=>m.date<=toISODate(reference)), "income");
 
   return {
     balance: getBalance(movements),
     spentToday: totalByType(
-      movements.filter((item) => item.type === "expense" && isSameDay(item.date, reference)),
+      movements.filter((item) => spending(item) && isSameDay(item.date, reference)),
       "expense"
     ),
     spentWeek: totalByType(
-      movements.filter((item) => item.type === "expense" && isThisWeek(item.date, reference)),
+      movements.filter((item) => spending(item) && isThisWeek(item.date, reference)),
       "expense"
     ),
     spentMonth,
@@ -66,7 +68,7 @@ export const filterMovements = (movements, filters) => {
 export const expensesByCategory = (movements, reference = new Date()) => {
   const totals = {};
   movements
-    .filter((item) => item.type === "expense" && isThisMonth(item.date, reference))
+    .filter((item) => spending(item) && isThisMonth(item.date, reference))
     .forEach((item) => {
       totals[item.category || "Otros"] = (totals[item.category || "Otros"] || 0) + item.amount;
     });
@@ -80,7 +82,7 @@ export const dailyExpenseEvolution = (movements, reference = new Date()) => {
   let running = 0;
   return days.map((date) => {
     running += totalByType(
-      movements.filter((item) => item.type === "expense" && item.date === date),
+      movements.filter((item) => spending(item) && item.date === date),
       "expense"
     );
     return { date, value: running };
@@ -96,7 +98,7 @@ export const incomeVsExpense = (movements, reference = new Date()) => {
 };
 
 export const currentMonthExpenses = (movements, reference = new Date()) =>
-  movements.filter((item) => item.type === "expense" && isThisMonth(item.date, reference));
+  movements.filter((item) => spending(item) && isThisMonth(item.date, reference));
 
 export const currentMonthIncome = (movements, reference = new Date()) =>
   movements.filter((item) => item.type === "income" && isThisMonth(item.date, reference));
@@ -104,6 +106,7 @@ export const currentMonthIncome = (movements, reference = new Date()) =>
 export const monthlySummaries = (movements, settings = {}, reference = new Date()) => {
   const grouped = {};
   movements.forEach((item) => {
+    if(item.date>toISODate(reference))return;
     const key = monthKey(item.date);
     if (!grouped[key]) {
       grouped[key] = {
@@ -119,7 +122,7 @@ export const monthlySummaries = (movements, settings = {}, reference = new Date(
     }
     grouped[key].movements += 1;
     if (item.type === "income") grouped[key].income += item.amount;
-    if (item.type === "expense") grouped[key].expenses += item.amount;
+    if (spending(item)) grouped[key].expenses += item.amount;
   });
 
   return Object.values(grouped)

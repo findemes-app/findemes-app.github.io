@@ -1,12 +1,12 @@
 import { icon } from "./icons.js?v=15";
-import { money } from "./calculations.js?v=15";
-import { getPrediction } from "./prediction.js?v=15";
-import { getIndependentProjection } from "./independentMode.js?v=15";
+import { money } from "./calculations.js?v=21";
+import { getPrediction } from "./prediction.js?v=21";
+
 
 export const PredictionPanel = ({ state }) => {
   const { movements, settings } = state;
   const prediction = getPrediction(movements, settings);
-  const monotributo = getIndependentProjection(settings.independentMode);
+
   const currency = settings.currency;
   const f=state.margin||prediction.margin;
   const daily=f?.pending||f?.review?"Por confirmar":money(f?.cap??prediction.recommendedDaily,currency);
@@ -30,11 +30,11 @@ export const PredictionPanel = ({ state }) => {
 
     <section class="metric-grid">
       <article class="metric-card ${prediction.projectedSavings >= 0 ? "positive" : "negative"}">
-        <span>Ahorro estimado al cierre</span>
+        <span>Resultado estimado al cierre</span>
         <strong>${money(prediction.projectedSavings, currency)}</strong>
       </article>
       <article class="metric-card">
-        <span>Tasa de ahorro estimada</span>
+        <span>Margen estimado</span>
         <strong>${Math.round(prediction.savingsRate)}%</strong>
       </article>
       <article class="metric-card">
@@ -63,7 +63,7 @@ export const PredictionPanel = ({ state }) => {
         </div>
       </div>
       ${f?.pending||f?.review?'<button data-action="fixed-open">Revisar mi plan →</button>':f?.target?'<button data-action="see-margin">Ver el cálculo hasta cobrar →</button>':""}
-      <p class="large-copy">Al cierre del mes se estima ${prediction.projectedSavings<0?"un faltante":"un ahorro"} de <strong>${money(Math.abs(prediction.projectedSavings), currency)}</strong>.</p>
+      <p class="large-copy">Al cierre del mes se estima ${prediction.projectedSavings<0?"un faltante":"un excedente"} de <strong>${money(Math.abs(prediction.projectedSavings), currency)}</strong>.</p>
     </section>
 
     <section class="card">
@@ -97,10 +97,8 @@ export const PredictionPanel = ({ state }) => {
         </div>
         <button class="ghost-btn small" data-action="open-independent-mode">Abrir</button>
       </div>
-      <p class="large-copy">Calcula tu cierre de mes segun turnos, pacientes o servicios cobrados.</p>
-      <div class="alert ${monotributo.monthStatus.level}">
-        ${icon("alert")} Resultado estimado: <strong>${money(monotributo.estimatedResult, currency)}</strong> · ${monotributo.monthStatus.label}.
-      </div>
+      <p class="large-copy">Simulá tus trabajos o turnos.</p>
+      <button data-nav="collections" class="ghost-btn">Mis cobros</button>
     </section>
   `;
 };

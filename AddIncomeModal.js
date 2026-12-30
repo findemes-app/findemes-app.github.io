@@ -1,7 +1,7 @@
 import { icon } from "./icons.js?v=15";
 import { todayISO } from "./dateUtils.js?v=15";
 
-export const AddIncomeModal = ({ movement }) => {
+export const AddIncomeModal = ({ movement,settings={} }) => {
   const editing = Boolean(movement);
   const recurring = movement?.recurring || {};
   return `
@@ -24,6 +24,10 @@ export const AddIncomeModal = ({ movement }) => {
           <label>Fecha
             <input name="date" type="date" required value="${movement?.date || todayISO()}" />
           </label>
+          ${["independent","mixed"].includes(settings.incomeProfile)&&settings.monthPlan?.rate?`<div class="switch-row">
+            <input type="hidden" name="goalPreference" value="1">
+            <label class="switch"><input name="includeGoal" type="checkbox" ${settings.excludeFromGoal?.[movement?.id]?"":"checked"}> Incluir en la meta de ahorro</label>
+          </div>`:""}
           <div class="switch-row">
             <label class="switch"><input name="recurringEnabled" type="checkbox" ${recurring.enabled ? "checked" : ""} /> <span>Ingreso recurrente</span></label>
             <select name="frequency">

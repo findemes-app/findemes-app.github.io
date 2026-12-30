@@ -1,5 +1,5 @@
 import { icon } from "./icons.js?v=15";
-import { money } from "./calculations.js?v=15";
+import { money } from "./calculations.js?v=21";
 import { getBudgetSummary } from "./budgetUtils.js?v=15";
 import { donut } from "./charts.js?v=15";
 

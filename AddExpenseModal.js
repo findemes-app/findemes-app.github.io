@@ -68,6 +68,7 @@ export const AddExpenseModal = ({ settings, movement }) => {
           </div>
           </div></details>
           </div></details>
+          ${editing?"":`<div hidden class="fd-finance" data-bill></div>`}
           <button class="primary-btn" type="submit">${icon("check")} Guardar gasto</button>
         </form>
       </div>

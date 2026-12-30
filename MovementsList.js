@@ -1,5 +1,5 @@
 import { icon } from "./icons.js?v=15";
-import { filterMovements, money } from "./calculations.js?v=15";
+import { filterMovements, money } from "./calculations.js?v=21";
 import { formatDate, todayISO } from "./dateUtils.js?v=15";
 
 export const MovementsList = ({ state }) => {
