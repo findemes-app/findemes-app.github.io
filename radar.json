@@ -1,13 +1,13 @@
 {
-  "updated": "2026-12-29T14:20:19.311083-03:00",
+  "updated": "2026-12-30T14:04:37.883224-03:00",
   "failed": [
     "MODO"
   ],
   "candidates": [
     {
       "source": "Cuenta DNI",
-      "name": "Nini",
-      "url": "https://www.bancoprovincia.com.ar/cuentadni/contenidos/cdniBeneficios/detalle/nini"
+      "name": "Día",
+      "url": "https://www.bancoprovincia.com.ar/cuentadni/contenidos/cdniBeneficios/detalle/dia"
     },
     {
       "source": "Cuenta DNI",
@@ -36,18 +36,6 @@
     }
   ],
   "offers": [
-    {
-      "date": "2026-12-29",
-      "name": "Nini",
-      "url": "https://www.bancoprovincia.com.ar/cuentadni/contenidos/cdniBeneficios/detalle/nini",
-      "methods": [
-        "dni"
-      ],
-      "rate": 15,
-      "min": 0,
-      "limit": 20000,
-      "how": "Solo Clave DNI. Tope por martes y persona. Excluye alcohol y electrodomésticos."
-    },
     {
       "date": "2026-12-30",
       "name": "La Anónima",
@@ -97,5 +85,7 @@
       "how": "Visa crédito NFC en Cuenta DNI para Android. Solo consumo familiar."
     }
   ],
-  "review": []
+  "review": [
+    "dia"
+  ]
 }
