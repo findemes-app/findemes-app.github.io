@@ -1,7 +1,8 @@
-import * as payCalendar from "./prediction.js?v=15";
+import {profileOf,receivables} from "./finance.js?v=1";
+import * as payCalendar from "./prediction.js?v=21";
 import { icon } from "./icons.js?v=15";
-import { money, expensesByCategory, dailyExpenseEvolution } from "./calculations.js?v=15";
-import { getPrediction, monthlyPlan, installments } from "./prediction.js?v=15";
+import { money, expensesByCategory, dailyExpenseEvolution } from "./calculations.js?v=21";
+import { getPrediction, monthlyPlan, installments } from "./prediction.js?v=21";
 import { barList, lineChart } from "./charts.js?v=15";
 
 import { toISODate, formatDate, parseLocalDate } from "./dateUtils.js?v=15";
@@ -79,7 +80,7 @@ function spendingHistory(movements,cash){
   let months=0,total=0;
   for(let i=1;i<=3;i++){
     const month=toISODate(new Date(now.getFullYear(),now.getMonth()-i,1,12)).slice(0,7);
-    const rows=movements.filter(m=>m.type==="expense"&&m.date.startsWith(month));
+    const rows=movements.filter(m=>m.type==="expense"&&m.category!=="Ahorro"&&m.date.startsWith(month));
     if(new Set(rows.map(m=>m.date)).size<4)break;
     months++;
     for(const m of rows){
@@ -129,6 +130,10 @@ export const Dashboard = ({ state, extraReserve=0, highlight="" }) => {
   const month = new Date().toLocaleDateString("es-AR", {month:"long", year:"numeric"});
   const forecast=p.margin||cashWindow(movements,settings,m,new Date(),extraReserve);
   const daily=forecast.cap;
+  const independent=profileOf(settings)==="independent";
+  const flexible=profileOf(settings)!=="salary";
+  const dueIncome=receivables(movements,settings);
+  const outstanding=dueIncome.reduce((n,r)=>n+r.cents,0)/100;
   const activePay=p.planRows.find(e=>e.type==="income"&&!e.done);
   const action=activePay&&!activePay.possible?"salary-paid":"fixed-open";
   if(!state.showReport){
@@ -137,8 +142,10 @@ export const Dashboard = ({ state, extraReserve=0, highlight="" }) => {
     }else if(forecast.pending||forecast.review){
       const check=forecast.review||activePay?.possible;
       const task=check?"fixed-open":forecast.noPlan?"open-income":action;
-      const note=forecast.unknown?.length?"¿Qué vence antes de cobrar?":check?"¿Ya registraste este pago?":forecast.noPlan?"Registrar mi sueldo":"¿Ya cobraste? · Confirmar sueldo";
+      const note=forecast.unpriced?.length?"Falta estimar un gasto":forecast.unknown?.length?"¿Qué vence antes de cobrar?":check?"¿Ya registraste este pago?":forecast.noPlan?"Registrar mi sueldo":"¿Ya cobraste? · Confirmar sueldo";
       highlight=`<button data-action="${task}" class="fd-invite">${note} →</button>`;
+    }else if(outstanding&&!/fixed-open/.test(highlight)){
+      highlight=`<button class="fd-invite" data-nav="collections">Por cobrar · ${cash(outstanding)} →</button>`;
     }else if(forecast.target&&!/fixed-open|data-action="push"/.test(highlight)&&(forecast.short||(!highlight&&forecast.pace)))highlight=payCard(forecast,cash,false);
   }
   const amount=forecast.review||forecast.pending?forecast.recorded:forecast.free;
@@ -148,7 +155,8 @@ export const Dashboard = ({ state, extraReserve=0, highlight="" }) => {
   const tag=forecast.limited?"Tope de hoy · Presupuesto":"Para gastar hoy";
   const today=toISODate(new Date());
   const previousBalance=movements.filter(x=>x.date.slice(0,7)<today.slice(0,7)).reduce((n,x)=>n+(x.type==="income"?1:-1)*x.amount,0);
-  const closing=previousBalance+p.projectedSavings;
+  const transfers=movements.filter(x=>x.type==="expense"&&x.category==="Ahorro"&&x.date.startsWith(today.slice(0,7))).reduce((n,x)=>n+x.amount,0);
+  const closing=previousBalance+p.projectedSavings-transfers;
   const used = m.budget ? Math.round(m.spentMonth / m.budget * 100) : 0;
   const categories = expensesByCategory(movements).map(item => ({
     ...item, name: String(item.name).replaceAll("&","&amp;").replaceAll("<","&lt;")
@@ -167,7 +175,7 @@ export const Dashboard = ({ state, extraReserve=0, highlight="" }) => {
           <span>${unknown?"Disponible por confirmar":tag}</span><strong style="color:#d2ffad;font-size:1.15rem;letter-spacing:-.03em">${unknown?"Revisar":cash(daily)} ›</strong></button>
       </section>
       <div class="fd-shortcuts">
-        ${quick('data-action="open-income"',"arrowDown","Ingreso")}
+        ${flexible?quick('data-nav="collections"',"arrowDown","Mis cobros"):quick('data-action="open-income"',"arrowDown","Ingreso")}
         ${quick('data-nav="simulate"',"target","¿Me alcanza?")}
         ${quick('data-nav="cards"',"wallet","Tarjetas")}
         ${quick('data-nav="month"',"chart","Mi mes")}
@@ -184,7 +192,13 @@ export const Dashboard = ({ state, extraReserve=0, highlight="" }) => {
     </div>`;
   }
   return `<div class="overview fd-report">
-      ${payCard(forecast,cash,true)}
+      ${independent?`<section class="fd-box outlook" id="payday"><h2>Hasta fin de mes</h2>
+        <strong>${unknown?"Disponible por confirmar":cash(forecast.free)}</strong>
+        <details><summary>Cómo se calcula</summary>
+        <p>Saldo registrado · ${cash(forecast.recorded)}</p>
+        <p>Pagos pendientes · ${cash(p.recurringPendingTotal+forecast.future)}</p>
+        <p>Ahorro reservado · ${cash(forecast.reserve)}</p></details>
+        ${unknown?'<button data-action="fixed-open">Revisar pagos →</button>':""}</section>`:payCard(forecast,cash,true)}
       <details class="fd-box"><summary style="cursor:pointer;font-weight:700">Ver análisis del mes</summary>
       <div style="display:grid;gap:14px;margin-top:14px;min-width:0">
       ${spendingHistory(movements,cash)}
@@ -203,7 +217,7 @@ export const Dashboard = ({ state, extraReserve=0, highlight="" }) => {
       <section class="fd-box outlook">
         <div class="fd-row"><h2>Cierre estimado</h2><button data-nav="prediction">Ver proyección →</button></div>
         <strong>${cash(closing)}</strong>
-        ${movements.length ? `<div class="fd-pair">${stat("Gasto previsto",p.projected)}${stat(p.projectedSavings < 0 ? "Déficit estimado" : "Ahorro estimado",Math.abs(p.projectedSavings))}</div>
+        ${movements.length ? `<div class="fd-pair">${stat("Gasto previsto",p.projected)}${stat(p.projectedSavings < 0 ? "Déficit estimado" : "Excedente estimado",Math.abs(p.projectedSavings))}</div>
         ${m.budget && p.difference < 0 ? `<p class="over">Al ritmo actual, superarías el presupuesto por ${cash(-p.difference)}.</p>` : ""}`
         : "<p>Sin movimientos.</p>"}
       </section>
