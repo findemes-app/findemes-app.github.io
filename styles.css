@@ -1880,3 +1880,27 @@ summary{cursor:pointer}
 .fd-app .fd-brand svg rect{rx:8px}
 .fd-app .fd-latest .fd-line{border-radius:0}
 .fd-app .fd-prefs summary,.fd-app .fd-profile button{border-radius:0}
+
+/* Plan mensual y cobros */
+.fd-app .fd-finance,.fd-app [data-recurring-key]{min-width:0;padding:16px;overflow-wrap:anywhere}
+.fd-app [data-recurring-key],.fd-app section.fd-finance,.fd-app .fd-collection,.fd-app .fd-bill-row{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.fd-app .fd-bill-row,.fd-app .fd-collection{border-top:1px solid var(--line);padding-top:12px}
+.fd-app .fd-bill-row select{width:auto;max-width:55%;padding:8px 10px;min-height:42px}
+.fd-app .fd-bill-inputs{display:grid;grid-template-columns:minmax(0,2fr) minmax(94px,1fr);gap:8px}
+.fd-app .fd-bill-inputs button{padding:4px 7px;line-height:1.15}
+.fd-app .fd-finance summary{font-size:.95rem;font-weight:650;color:var(--primary);padding:6px 0;cursor:pointer}
+.fd-app .fd-finance .form-stack{min-width:0;padding-top:10px}
+.fd-app .fd-finance select,.fd-app [data-recurring-key] select,.fd-app [data-income-profile]{width:100%;max-width:100%;text-overflow:ellipsis;overflow:hidden}
+.fd-app [data-bill]:not([hidden]){background:var(--surface-soft);display:grid;gap:8px;padding:12px}
+.fd-app [data-bill] [hidden],.fd-app [data-bill][hidden]{display:none!important}
+.fd-app .fd-finance button,.fd-app [data-recurring-key] button{min-height:44px;padding:8px}
+.fd-app .fd-finance select+button{margin-top:8px}
+.fd-app .fd-finance [type=date]{appearance:none;min-height:44px}
+.fd-app .fd-finance .fd-pair{gap:8px}
+.fd-app [data-payment] .fd-bill-inputs input{padding-inline:10px}
+.fd-app .fd-bill-inputs input:only-child{grid-column:1/-1}
+.fd-app .fd-choices{display:grid;gap:7px;min-width:0;grid-template-columns:1fr 1fr}
+.fd-app .fd-choices strong{grid-column:1/-1;font-size:1.3rem;letter-spacing:-.03em;margin-bottom:6px}
+.fd-app .fd-choices button{min-height:46px;padding:8px 10px}
+.fd-app .fd-choices [data-profile=independent]{grid-column:1/-1;grid-row:3}
+.fd-app .fd-choices [aria-pressed=true]{background:#00664e;color:white}
