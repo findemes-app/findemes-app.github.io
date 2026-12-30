@@ -1,8 +1,9 @@
-import {profileOf,receivables} from "./finance.js?v=1";
-import * as payCalendar from "./prediction.js?v=21";
+import {savingsBox,breakdown,upcoming} from "./control.js?v=22";
+import {profileOf,receivables} from "./finance.js?v=22";
+import * as payCalendar from "./prediction.js?v=22";
 import { icon } from "./icons.js?v=15";
 import { money, expensesByCategory, dailyExpenseEvolution } from "./calculations.js?v=21";
-import { getPrediction, monthlyPlan, installments } from "./prediction.js?v=21";
+import { getPrediction, monthlyPlan, installments } from "./prediction.js?v=22";
 import { barList, lineChart } from "./charts.js?v=15";
 
 import { toISODate, formatDate, parseLocalDate } from "./dateUtils.js?v=15";
@@ -103,8 +104,8 @@ function payCard(f,cash,full){
     <p>${f.pending?"¿Ya cobraste este mes?":"Indicá cuándo cobrás para calcular tu margen."}</p>
     <button data-action="${f.noPlan?"open-income":f.pending?"fixed-open":"plan-start"}">${f.noPlan?"Registrar ingreso":f.pending?"Revisar cobro":"Configurar mi plan"} →</button></section>`:"";
   const day=shortDay(f.target);
-  const title=f.review?"Falta revisar un pago":f.gap?"Te faltan "+cash(Math.ceil(f.gap)):"Hasta el "+day+" · "+cash(f.cap)+" por día";
-  const advice=f.review?"Revisá tus gastos fijos para calcular el margen.":f.gap?"Para cubrir los pagos antes del "+day+".":
+  const title=f.review?"Falta revisar un pago":f.gap?f.gap<=f.reserve?"Disponible · "+cash(0):"Te faltan "+cash(f.gap-f.reserve):"Hasta el "+day+" · "+cash(f.cap)+" por día";
+  const advice=f.review?"Revisá tus gastos fijos para calcular el margen.":f.gap?f.gap<=f.reserve?"Parte de tu reserva está comprometida.":"Para cubrir los pagos antes del "+day+".":
     f.short?"A este ritmo podría faltarte plata el "+shortDay(f.short)+". Bajá unos "+cash(f.cut)+" por día.":
     f.limited?"Tu presupuesto mensual limita el gasto de hoy.":f.pace?"A este ritmo llegás al "+day+".":"";
   if(!full)return `<button class="fd-invite" style="display:grid;text-align:left;justify-content:start;gap:5px" data-nav="month">${advice} →</button>`;
@@ -116,7 +117,7 @@ function payCard(f,cash,full){
     ${f.reserve?"<p>Ahorro reservado · "+cash(f.reserve)+"</p>":""}
     <p>Pagos antes del ${day} · ${cash(f.scheduled)}</p>
     ${f.items.map(x=>`<div class="fd-row" style="font-size:.87rem;overflow-wrap:anywhere"><span>${safeText(x.label)}${x.date?" · "+shortDay(x.date):""}</span><b>${cash(x.amount)}</b></div>`).join("")}
-    ${f.review?"":`<p>${cash(f.free)} para ${f.span} ${f.span===1?"día":"días"}, contando hoy.</p>`}
+    ${f.review?"":`<p>${cash(Math.max(f.free,0))} para ${f.span} ${f.span===1?"día":"días"}, contando hoy.</p>`}
     ${f.limited&&!f.review?"<p>Tope diario por presupuesto · "+cash(f.cap)+"</p>":""}
     ${f.inferred?"<p>Fecha estimada por los últimos tres sueldos.</p>":""}
     ${f.pace&&!f.review?"<p>Gasto diario observado · "+cash(f.pace)+"</p>":""}
@@ -142,13 +143,14 @@ export const Dashboard = ({ state, extraReserve=0, highlight="" }) => {
     }else if(forecast.pending||forecast.review){
       const check=forecast.review||activePay?.possible;
       const task=check?"fixed-open":forecast.noPlan?"open-income":action;
-      const note=forecast.unpriced?.length?"Falta estimar un gasto":forecast.unknown?.length?"¿Qué vence antes de cobrar?":check?"¿Ya registraste este pago?":forecast.noPlan?"Registrar mi sueldo":"¿Ya cobraste? · Confirmar sueldo";
+      const note=forecast.unpriced?.length?"Falta estimar un gasto":forecast.unknown?.length?"Falta una fecha de vencimiento":check?"¿Ya registraste este pago?":forecast.noPlan?"Registrar mi sueldo":"¿Ya cobraste? · Confirmar sueldo";
       highlight=`<button data-action="${task}" class="fd-invite">${note} →</button>`;
     }else if(outstanding&&!/fixed-open/.test(highlight)){
       highlight=`<button class="fd-invite" data-nav="collections">Por cobrar · ${cash(outstanding)} →</button>`;
     }else if(forecast.target&&!/fixed-open|data-action="push"/.test(highlight)&&(forecast.short||(!highlight&&forecast.pace)))highlight=payCard(forecast,cash,false);
   }
-  const amount=forecast.review||forecast.pending?forecast.recorded:forecast.free;
+  const net=forecast.free+Math.min(Math.max(0,-forecast.free),forecast.reserve);
+  const amount=forecast.review||forecast.pending?forecast.recorded:net;
   const period=forecast.target?"hasta el "+shortDay(forecast.target):"hasta fin de mes";
   const unknown=forecast.review||forecast.pending;
   const label=unknown?"Saldo registrado":amount<0?"Faltante "+period:"Disponible "+period;
@@ -173,7 +175,9 @@ export const Dashboard = ({ state, extraReserve=0, highlight="" }) => {
         <h1 style="--digits:${cash(Math.abs(amount)).length}">${cash(unknown?amount:Math.abs(amount))}</h1>
         <button data-action="${unknown?(forecast.noPlan?"open-income":"fixed-open"):forecast.target?"see-margin":"view-month"}" class="fd-row" style="border:0;border-radius:0;background:transparent;width:100%;color:white;border-top:1px solid #ffffff38;padding:13px 0 0;gap:8px;flex-wrap:wrap;text-align:left">
           <span>${unknown?"Disponible por confirmar":tag}</span><strong style="color:#d2ffad;font-size:1.15rem;letter-spacing:-.03em">${unknown?"Revisar":cash(daily)} ›</strong></button>
+        ${breakdown(state,forecast)}
       </section>
+      ${savingsBox(state,forecast)}
       <div class="fd-shortcuts">
         ${flexible?quick('data-nav="collections"',"arrowDown","Mis cobros"):quick('data-action="open-income"',"arrowDown","Ingreso")}
         ${quick('data-nav="simulate"',"target","¿Me alcanza?")}
@@ -181,6 +185,7 @@ export const Dashboard = ({ state, extraReserve=0, highlight="" }) => {
         ${quick('data-nav="month"',"chart","Mi mes")}
       </div>
       ${highlight?`<div class="fd-feature">${highlight}</div>`:""}
+      ${upcoming(state)}
       <div class="fd-latest">
         <div class="fd-row"><h2>Movimientos</h2><button data-action="show-all">Ver todos ›</button></div>
         ${recent.map(m=>`<button class="fd-line ${m.type==="income"?"positive":""}" data-action="edit-movement" data-id="${safeText(m.id).replaceAll('"',"&quot;")}">
