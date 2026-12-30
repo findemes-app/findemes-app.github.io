@@ -22,9 +22,9 @@ export const normalizeIndependentMode = (data = {}) => ({
 
 export const getIndependentProjection = (data = {}) => {
   const values = normalizeIndependentMode(data);
-  const confirmedIncome = values.attendedSessions * values.sessionValue;
+  const workValue = values.attendedSessions * values.sessionValue;
   const projectedIncome = values.expectedSessions * values.sessionValue * (values.attendanceRate / 100);
-  const estimatedTotalIncome = confirmedIncome + projectedIncome;
+  const estimatedTotalIncome = workValue + projectedIncome;
   const totalExpenses = values.fixedExpenses + values.variableExpenses;
   const estimatedResult = estimatedTotalIncome - totalExpenses;
   const breakEvenPatients = values.sessionValue > 0 ? Math.ceil(totalExpenses / values.sessionValue) : 0;
@@ -34,11 +34,12 @@ export const getIndependentProjection = (data = {}) => {
   const patientsToGoal =
     values.sessionValue > 0 && targetGoal > 0 ? Math.max(0, Math.ceil((targetGoal - estimatedTotalIncome) / values.sessionValue)) : 0;
   const expensesCoverage = totalExpenses > 0 ? (estimatedTotalIncome / totalExpenses) * 100 : estimatedTotalIncome > 0 ? 100 : 0;
-  const monthStatus = getIndependentMonthStatus(estimatedResult, expensesCoverage);
+  const monthStatus = !estimatedTotalIncome&&!totalExpenses?{key:"empty",label:"sin estimación",level:"warning"}:
+    getIndependentMonthStatus(estimatedResult, expensesCoverage);
 
   return {
     ...values,
-    confirmedIncome,
+    workValue,
     projectedIncome,
     estimatedTotalIncome,
     totalExpenses,
@@ -53,10 +54,10 @@ export const getIndependentProjection = (data = {}) => {
 };
 
 export const getIndependentMonthStatus = (estimatedResult, expensesCoverage) => {
-  if (estimatedResult > 0) return { key: "positive", label: "estas sobrado", level: "ok" };
+  if (estimatedResult > 0) return { key: "positive", label: "con margen", level: "ok" };
   if (estimatedResult === 0) return { key: "covered", label: "cubierto", level: "ok" };
   if (expensesCoverage >= 75) return { key: "tight", label: "ajustado", level: "warning" };
-  return { key: "risk", label: "al horno", level: "danger" };
+  return { key: "risk", label: "faltante", level: "danger" };
 };
 
 const nonNegative = (value) => {
