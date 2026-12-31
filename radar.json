@@ -1,13 +1,13 @@
 {
-  "updated": "2026-12-30T14:04:37.883224-03:00",
+  "updated": "2026-12-31T14:16:18.169378-03:00",
   "failed": [
     "MODO"
   ],
   "candidates": [
     {
       "source": "Cuenta DNI",
-      "name": "Día",
-      "url": "https://www.bancoprovincia.com.ar/cuentadni/contenidos/cdniBeneficios/detalle/dia"
+      "name": "Nini",
+      "url": "https://www.bancoprovincia.com.ar/cuentadni/contenidos/cdniBeneficios/detalle/nini"
     },
     {
       "source": "Cuenta DNI",
@@ -26,18 +26,25 @@
     },
     {
       "source": "Cuenta DNI",
-      "name": "Farmacias y perfumerías",
-      "url": "https://www.bancoprovincia.com.ar/cuentadni/contenidos/cdniBeneficios/detalle/farmaciasyperfumerias"
-    },
-    {
-      "source": "Cuenta DNI",
-      "name": "ChangoMás",
-      "url": "https://www.bancoprovincia.com.ar/cuentadni/contenidos/cdniBeneficios/detalle/changomas"
+      "name": "YPF",
+      "url": "https://www.bancoprovincia.com.ar/cuentadni/contenidos/cdniBeneficios/detalle/especialypf"
     }
   ],
   "offers": [
     {
-      "date": "2026-12-30",
+      "date": "2027-01-05",
+      "name": "Nini",
+      "url": "https://www.bancoprovincia.com.ar/cuentadni/contenidos/cdniBeneficios/detalle/nini",
+      "methods": [
+        "dni"
+      ],
+      "rate": 15,
+      "min": 0,
+      "limit": 20000,
+      "how": "Solo Clave DNI. Tope por martes y persona. Excluye alcohol y electrodomésticos."
+    },
+    {
+      "date": "2027-01-06",
       "name": "La Anónima",
       "url": "https://www.bancoprovincia.com.ar/cuentadni/contenidos/cdniBeneficios/detalle/laanonima",
       "methods": [
@@ -49,7 +56,7 @@
       "how": "Clave DNI o QR de Cuenta DNI. Tope por miércoles y persona. Excluye alcohol y electrodomésticos."
     },
     {
-      "date": "2026-12-30",
+      "date": "2027-01-06",
       "name": "Carrefour",
       "url": "https://www.bancoprovincia.com.ar/cuentadni/contenidos/cdniBeneficios/detalle/carrefour",
       "methods": [
@@ -59,33 +66,7 @@
       "min": 20000,
       "limit": 0,
       "how": "En caja con Clave DNI o QR de Cuenta DNI. Excluye venta digital, carnes, frutas, verduras, electrodomésticos, bazar, textil, bultos y packs familiares."
-    },
-    {
-      "date": "2026-12-31",
-      "name": "ChangoMás",
-      "url": "https://www.bancoprovincia.com.ar/cuentadni/contenidos/cdniBeneficios/detalle/changomas",
-      "methods": [
-        "dni"
-      ],
-      "rate": 20,
-      "min": 0,
-      "limit": 0,
-      "how": "En locales adheridos con dinero en Cuenta DNI. Solo consumo familiar."
-    },
-    {
-      "date": "2026-12-31",
-      "name": "ChangoMás",
-      "url": "https://www.bancoprovincia.com.ar/cuentadni/contenidos/cdniBeneficios/detalle/changomas",
-      "methods": [
-        "nfc"
-      ],
-      "rate": 20,
-      "min": 0,
-      "limit": 0,
-      "how": "Visa crédito NFC en Cuenta DNI para Android. Solo consumo familiar."
     }
   ],
-  "review": [
-    "dia"
-  ]
+  "review": []
 }
