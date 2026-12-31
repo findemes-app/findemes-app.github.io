@@ -1,9 +1,10 @@
-import {savingsBox,breakdown,upcoming} from "./control.js?v=23";
+import {reviewButton} from "./overview.js?v=24";
+import {savingsBox,upcoming} from "./control.js?v=24";
 import {profileOf,receivables} from "./finance.js?v=23";
-import * as payCalendar from "./prediction.js?v=23";
+import * as payCalendar from "./prediction.js?v=24";
 import { icon } from "./icons.js?v=15";
 import { money, expensesByCategory, dailyExpenseEvolution } from "./calculations.js?v=21";
-import { getPrediction, monthlyPlan, installments } from "./prediction.js?v=23";
+import { getPrediction, monthlyPlan, installments } from "./prediction.js?v=24";
 import { barList, lineChart } from "./charts.js?v=15";
 
 import { toISODate, formatDate, parseLocalDate } from "./dateUtils.js?v=15";
@@ -171,12 +172,14 @@ export const Dashboard = ({ state, extraReserve=0, highlight="" }) => {
     return `<div class="overview fd-home">
       <section class="balance fd-total">
         <svg viewBox="0 0 380 186" preserveAspectRatio="none" aria-hidden="true" class="fd-waves">${waves}</svg>
-        <div class="fd-row"><span>${label}</span><button data-nav="month" aria-label="Ver mi mes">${month.split(" ")[0]} ›</button></div>
+        <div class="fd-row"><span>${label}</span><button data-action="detail24">Ver detalle ›</button></div>
         <h1 style="--digits:${cash(Math.abs(amount)).length}">${cash(unknown?amount:Math.abs(amount))}</h1>
-        <button data-action="${unknown?(forecast.noPlan?"open-income":"fixed-open"):forecast.target?"see-margin":"view-month"}" class="fd-row" style="border:0;border-radius:0;background:transparent;width:100%;color:white;border-top:1px solid #ffffff38;padding:13px 0 0;gap:8px;flex-wrap:wrap;text-align:left">
+        <button data-action="${unknown?(forecast.noPlan?"open-income":"fixed-open"):"detail24"}" class="fd-row" style="border:0;border-radius:0;background:transparent;width:100%;color:white;border-top:1px solid #ffffff38;padding:13px 0 0;gap:8px;flex-wrap:wrap;text-align:left">
           <span>${unknown?"Disponible por confirmar":tag}</span><strong style="color:#d2ffad;font-size:1.15rem;letter-spacing:-.03em">${unknown?"Revisar":cash(daily)} ›</strong></button>
-        ${breakdown(state,forecast)}
       </section>
+      ${reviewButton(state,forecast)}
+      <button class="launch24" data-nav="overview"><i>${icon("chart")}</i>
+        <span><strong>¿Cómo vengo?</strong><small>Tu plata, sin chamuyo.</small></span><b aria-hidden="true">›</b></button>
       ${savingsBox(state,forecast)}
       <div class="fd-shortcuts">
         ${flexible?quick('data-nav="collections"',"arrowDown","Mis cobros"):quick('data-action="open-income"',"arrowDown","Ingreso")}
@@ -201,7 +204,7 @@ export const Dashboard = ({ state, extraReserve=0, highlight="" }) => {
         <strong>${unknown?"Disponible por confirmar":cash(forecast.free)}</strong>
         <details><summary>Cómo se calcula</summary>
         <p>Saldo registrado · ${cash(forecast.recorded)}</p>
-        <p>Pagos pendientes · ${cash(p.recurringPendingTotal+forecast.future)}</p>
+        <p>Pagos pendientes · ${cash(forecast.scheduled)}</p>
         <p>Ahorro reservado · ${cash(forecast.reserve)}</p></details>
         ${unknown?'<button data-action="fixed-open">Revisar pagos →</button>':""}</section>`:payCard(forecast,cash,true)}
       <details class="fd-box"><summary style="cursor:pointer;font-weight:700">Ver análisis del mes</summary>

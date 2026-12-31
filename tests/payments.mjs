@@ -246,7 +246,7 @@ test("El service worker guarda los módulos nuevos, los sirve sin red y los renu
     handler.fetch({request:new LocalRequest(file),respondWith:p=>result=p});
     return (await result).text();
   };
-  for(const path of ["notebook.js?v=23","payments.js?v=23","styles.css?v=26","index.html"])
+  for(const path of ["notebook.js?v=23","payments.js?v=23","styles.css?v=27","index.html"])
     assert.equal(await request(path),"guardado "+origin+"/"+path);
   online=true;assert.equal(await request("payments.js?v=23"),"renovado");
   online=false;assert.equal(await request("payments.js?v=23"),"renovado");
