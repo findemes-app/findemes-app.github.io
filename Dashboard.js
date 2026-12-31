@@ -1,9 +1,9 @@
-import {savingsBox,breakdown,upcoming} from "./control.js?v=22";
-import {profileOf,receivables} from "./finance.js?v=22";
-import * as payCalendar from "./prediction.js?v=22";
+import {savingsBox,breakdown,upcoming} from "./control.js?v=23";
+import {profileOf,receivables} from "./finance.js?v=23";
+import * as payCalendar from "./prediction.js?v=23";
 import { icon } from "./icons.js?v=15";
 import { money, expensesByCategory, dailyExpenseEvolution } from "./calculations.js?v=21";
-import { getPrediction, monthlyPlan, installments } from "./prediction.js?v=22";
+import { getPrediction, monthlyPlan, installments } from "./prediction.js?v=23";
 import { barList, lineChart } from "./charts.js?v=15";
 
 import { toISODate, formatDate, parseLocalDate } from "./dateUtils.js?v=15";
@@ -116,7 +116,7 @@ function payCard(f,cash,full){
     <p>Saldo registrado · ${cash(f.recorded)}</p>
     ${f.reserve?"<p>Ahorro reservado · "+cash(f.reserve)+"</p>":""}
     <p>Pagos antes del ${day} · ${cash(f.scheduled)}</p>
-    ${f.items.map(x=>`<div class="fd-row" style="font-size:.87rem;overflow-wrap:anywhere"><span>${safeText(x.label)}${x.date?" · "+shortDay(x.date):""}</span><b>${cash(x.amount)}</b></div>`).join("")}
+    ${f.items.map(x=>`<div class="fd-row" style="font-size:.87rem;overflow-wrap:anywhere"><span>${safeText(x.label)}${x.date?" · "+shortDay(x.date):x.period?" · "+parseLocalDate(x.period+"-01").toLocaleDateString("es-AR",{month:"short"}):""}${x.estimated?" (estimado)":""}</span><b>${cash(x.amount)}</b></div>`).join("")}
     ${f.review?"":`<p>${cash(Math.max(f.free,0))} para ${f.span} ${f.span===1?"día":"días"}, contando hoy.</p>`}
     ${f.limited&&!f.review?"<p>Tope diario por presupuesto · "+cash(f.cap)+"</p>":""}
     ${f.inferred?"<p>Fecha estimada por los últimos tres sueldos.</p>":""}
