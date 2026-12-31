@@ -1,4 +1,4 @@
-import {creditFields} from "./control.js?v=22";
+import {creditFields} from "./control.js?v=23";
 import { icon } from "./icons.js?v=15";
 import { todayISO, toISODate } from "./dateUtils.js?v=15";
 
