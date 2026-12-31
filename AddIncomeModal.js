@@ -1,3 +1,4 @@
+import {picker} from "./control.js?v=22";
 import { icon } from "./icons.js?v=15";
 import { todayISO } from "./dateUtils.js?v=15";
 
@@ -15,13 +16,15 @@ export const AddIncomeModal = ({ movement,settings={} }) => {
           <button class="icon-btn" data-action="close-modal" aria-label="Cerrar">${icon("x")}</button>
         </div>
         <form class="form-stack" data-form="income" data-id="${movement?.id || ""}">
+          ${editing?"":`<details><summary>Importar factura emitida</summary>${picker("income","Factura a cobrar")}
+          <button type="button" class="ghost-btn" data-action="charge22">Agendar como pendiente</button></details>`}
           <label>Monto
             <input name="amount" inputmode="decimal" type="number" min="0.01" step="0.01" required placeholder="0" value="${movement?.amount || ""}" />
           </label>
           <label>Descripcion
             <input name="description" type="text" required placeholder="Ej: sueldo, venta, transferencia" value="${movement?.description || ""}" />
           </label>
-          <label>Fecha
+          <label>Fecha de cobro
             <input name="date" type="date" required value="${movement?.date || todayISO()}" />
           </label>
           ${["independent","mixed"].includes(settings.incomeProfile)&&settings.monthPlan?.rate?`<div class="switch-row">
