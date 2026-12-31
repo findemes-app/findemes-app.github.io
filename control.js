@@ -1,9 +1,10 @@
+import * as overview24 from "./overview.js?v=24";
 import {todayISO,toISODate,parseLocalDate,formatDate} from "./dateUtils.js?v=15";
 import {eventList,cardName,monthOf,dateIn,validDate,shift,protectionLog} from "./agenda.js?v=23";
 import {pendingRow,paidRow} from "./notebook.js?v=23";
 import {book,applyPayment,compatibleBills,planKey,previousBill} from "./payments.js?v=23";
 import {profileOf,isVariable,matchesService,invoiceValue,receivables,savingsFor} from "./finance.js?v=23";
-import {monthlyPlan,recurringLedger,installments,firstDue} from "./prediction.js?v=23";
+import {monthlyPlan,recurringLedger,installments,firstDue} from "./prediction.js?v=24";
 import {setAmount,amountValue} from "./amounts.js?v=1";
 import {money} from "./calculations.js?v=21";
 import {icon} from "./icons.js?v=15";
@@ -16,20 +17,7 @@ const amount=(name,value,placeholder="Importe")=>`<input name="${name}" type="nu
 const events=(state,start=todayISO(),n=2)=>eventList(state,start,n,{receivables,monthlyPlan,recurringLedger,installments});
 const row=(name,v)=>`<div class="fd-row"><span>${esc(name)}</span><b>${esc(v)}</b></div>`;
 export function breakdown(state,f){
-  const income=state.movements.filter(m=>m.type==="income"&&m.date<=todayISO()).reduce((n,m)=>n+Math.round(m.amount*100),0)/100;
-  const cash=v=>money(v,state.settings.currency);
-  const expenses=income-f.recorded;
-  const fixed=Math.max(0,Math.round((f.recorded-f.reserve-f.free)*100)/100);
-  return `<details class="fd-break"><summary>Ver detalle</summary>
-    ${row("Ingresos registrados",cash(income))}
-    ${expenses?row("Gastos registrados","− "+cash(expenses)):""}
-    ${row("Saldo registrado",cash(f.recorded))}
-    ${f.reserve?row("Ahorro reservado","− "+cash(f.reserve)):""}
-    ${fixed?row("Pagos pendientes","− "+cash(fixed)):""}
-    ${(f.items||[]).map(v=>`<small>${esc(v.label)} · ${v.date?short(v.date):v.period?month(v.period+"-01"):""}${v.estimated?" (estimado)":""} · ${cash(v.amount)}</small>`).join("")}
-    ${f.free<0&&f.reserve>0?row("Parte de la reserva comprometida",cash(Math.min(-f.free,f.reserve))):""}
-    ${f.pending||f.review?'<button data-action="fixed-open">Hay pagos por revisar →</button>':row(f.free+f.reserve<0?"Faltante":"Disponible",cash(f.free+f.reserve<0?-(f.free+f.reserve):Math.max(0,f.free)))}
-    <button data-nav="month">Abrir Mi mes ›</button></details>`;
+  return overview24.breakdown(state,f);
 }
 export function savingsBox(state,f,full=false){
   const {settings:s}=state,a=f.protected,g=f.savings;
@@ -39,7 +27,7 @@ export function savingsBox(state,f,full=false){
     <div class="fd-row"><strong>${cash(a.remaining)}</strong><b>${a.percent}%</b></div>
     <progress max="100" value="${a.percent}" aria-label="Reserva disponible"></progress>
     <small>${!a.full?"Se activa cuando cobrás":a.used?"Usaste "+cash(a.used)+" de la reserva":a.risk?"Tus próximos pagos comprometen "+cash(a.risk):"Reserva protegida del mes"}</small>`;
-  if(!full)return `<button data-nav="month" class="reserve22 ${a.used||a.risk?"warn22":""}">${balance}</button>`;
+  if(!full)return `<button data-nav="analysis" class="reserve22 ${a.used||a.risk?"warn22":""}">${balance}</button>`;
   return `<section class="fd-box reserve22 ${a.used||a.risk?"warn22":""}">${balance}
     <details><summary>Objetivo e historial</summary>
     ${row("Objetivo",cash(g.target))}${row("Reserva anterior disponible",cash(a.older))}
@@ -104,7 +92,9 @@ export function guideServices(d,tags,field,fmt){
       <div class="fd-bill-inputs">${field("sum"+i,item.cents).replace('min="0"',item.variable?'min="0"':'required min="0.01"').replace('placeholder="Importe"',item.variable?'placeholder="Estimado"':'placeholder="Importe"')}
       <select name="variable${i}" data-variable="${i}" aria-label="Importe"><option value="fixed">Fijo</option><option value="variable" ${item.variable?"selected":""}>Variable</option></select></div>
       ${dateChoice(item,i)}
-      ${item.newItem?`<label class="switch"><input type="checkbox" name="prior${i}" ${item.paidBefore?"checked":""}>Registrar como pagado hoy</label>`:""}
+      ${item.newItem?`<label>Primer vencimiento<select name="prior${i}"><option value="pending">Pendiente de pago</option>
+      <option value="paid" ${item.paidBefore?"selected":""}>Registrar pago de hoy</option>
+      <option value="next" ${item.startNext?"selected":""}>Ya estaba pago · empezar el mes que viene</option></select></label>`:""}
       <button type="button" data-action="plan-item" data-label="${esc(item.label)}" data-remove="yes" class="ghost-btn">Quitar gasto</button>
     </div></details>`).join("")}`;
 }
@@ -154,11 +144,19 @@ export function billView(app){
     <label>Frecuencia<select name="frequency"><option value="once">Solo esta vez</option>
     <option value="variable" ${repeat&&(!e||isVariable(e))?"selected":""}>Mensual · importe variable</option>
     <option value="fixed" ${repeat&&e&&!isVariable(e)?"selected":""}>Mensual · importe fijo</option></select></label>
-    <label>Estado<select name="status"><option value="pending">Pendiente de pago</option><option value="paid">Ya la pagué</option></select></label>
+    <label>Estado<select name="status"><option value="pending">Pendiente de pago</option><option value="paid">Ya la pagué · registrar gasto</option>${!e?'<option value="next">Ya estaba pago · empezar el mes que viene</option>':""}</select></label>
     <label hidden data-paid-date>Fecha de pago<input disabled name="paidOn" type="date" required max="${todayISO()}" value="${todayISO()}"></label>
     <button type="submit" class="primary-btn">Guardar</button>
     </form></section>`;
 }
+export function startNextMonth(entry,now){
+  if(entry.exactDate&&monthOf(entry.exactDate)!==monthOf(now))return false;
+  entry.starts=monthOf(dateIn(now,1,1));
+  entry.estimateFrom=entry.starts;
+  delete entry.exactDate;
+  return true;
+}
+
 function saveBill(app,form){
   const data=new FormData(form),{settings:s,movements}=app.state,now=todayISO(),month=monthOf(now);
   const n=Math.round(Number(data.get("amount"))*100),name=clean(data.get("provider"));
@@ -188,6 +186,8 @@ function saveBill(app,form){
   if(plan.invoices?.[id]&&!confirm("Ya hay una factura de ese mes. ¿Actualizarla?"))return;
   let frequency=data.get("frequency")||(data.has("repeat")?"variable":"once");
   if(hit&&!data.get("existing"))frequency=hit.ends?"once":isVariable(hit)?"variable":"fixed";
+  const next=data.get("status")==="next";
+  if(next&&(hit||frequency==="once"||period!==month))return alert("Elegí un gasto mensual nuevo de este mes para empezar el mes que viene.");
   if(!hit)plan.entries.push(entry);
   if(overdue){
     Object.assign(overdue,fields,{cents:n,invoiced:true,date:fields.exactDate||dateIn(period+"-01",0,fields.day||31),exact:!!fields.exactDate});
@@ -216,6 +216,13 @@ function saveBill(app,form){
     if(!hit||!entry.variable||entry.starts===period){entry.cents=n;entry.estimateFrom=period;}
   }
   delete plan.estimatedDays?.[id];delete plan.estimates?.[id];
+  if(next){
+    startNextMonth(entry,now);
+    app.ui.billSeed=null;app.ui.bookPeriod=entry.starts;app.ui.bookTab="pending";
+    app.ui.view="month";history.replaceState({view:"month"},"","#month");
+    app.updateSettings({monthPlan:plan},"Empieza el mes que viene");
+    window.scrollTo(0,0);return;
+  }
   if(fields.exactDate)(plan.dates||={})[id]=fields.exactDate;
   else delete plan.dates?.[id];
   (plan.invoices||={})[id]=n;
@@ -385,6 +392,7 @@ async function scan(app,panel,file,page=1){
     if(b.due)form.querySelector("[data-invoice-period]").textContent=month(b.due);
     paidField(form);
     if(matched.length===1)f.frequency.value=matched[0].ends?"once":isVariable(matched[0])?"variable":"fixed";
+    billStatus(form);
     if(matched.length===1){
       const prev=previousBill(app.state,{month:monthOf(b.due||todayISO()),key:matched[0].key})||matched[0].cents;
       if(prev&&b.cents)status.textContent=fmt(prev,app.state.settings)+" → "+fmt(b.cents,app.state.settings)+" · "+check;
@@ -401,6 +409,15 @@ function switchDate(el){
   for(const [name,mode] of [["day","approx"],["date","exact"]]){
     const field=f[name+i];field.disabled=field.hidden=el.value!==mode;field.required=!field.hidden;
   }
+}
+export function billStatus(form){
+  if(!form)return;
+  const f=form.elements;
+  const opt=f.status.querySelector('[value="next"]');
+  if(!opt)return;
+  const disabled=!!f.existing.value||f.frequency.value==="once"||(!f.date.disabled&&!!f.date.value&&monthOf(f.date.value)!==monthOf(todayISO()));
+  opt.hidden=opt.disabled=disabled;
+  if(disabled&&f.status.value==="next")f.status.value="pending";
 }
 function paidField(form){
   const paid=form.elements.status.value==="paid";
@@ -571,7 +588,7 @@ export function restoreDraft(app){
       if(input.type==="checkbox")input.checked=checked;
       if(input.dataset.datemode!==undefined)switchDate(input);
     }
-    if(f.dataset.form==="bill22")paidField(f);
+    if(f.dataset.form==="bill22"){paidField(f);billStatus(f);}
     if(f.elements.cash?.value)app.quickPurchase(f);
   }
 }
