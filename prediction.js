@@ -1,9 +1,9 @@
-import {dueForPurchase,matchStatements,reserveHistory,protection} from "./agenda.js?v=22";
+import {dueForPurchase,matchStatements,reserveHistory,protection} from "./agenda.js?v=23";
 import { toISODate, formatDate } from "./dateUtils.js?v=15";
 import { daysInCurrentMonth, daysRemainingInMonth, parseLocalDate } from "./dateUtils.js?v=15";
 import { getDashboardMetrics, currentMonthExpenses, currentMonthIncome, historicalDailyAverage, totalByType } from "./calculations.js?v=21";
 
-import {profileOf, invoiceValue, isVariable, serviceKey, sameService, savingsFor} from "./finance.js?v=22";
+import {profileOf, invoiceValue, isVariable, serviceKey, sameService, savingsFor} from "./finance.js?v=23";
 
 // No reconstruir deudas anteriores a la incorporación del seguimiento.
 const trackingStart="2026-12-29";
@@ -13,13 +13,14 @@ export function recurringLedger(movements,settings,reference=new Date(),end=toIS
   const today=toISODate(reference);
   const start=today<trackingStart?today:trackingStart;
   const plan=settings.monthPlan?.currency===settings.currency?settings.monthPlan:null;
-  const labels=new Set((plan?.entries||[]).filter(r=>r.type==="expense").map(r=>normRecurring(r.label)));
+  const labels=new Set((plan?.entries||[]).filter(r=>r.type==="expense"&&(!r.ends||r.ends>=today.slice(0,7))).flatMap(r=>[r.provider,r.label].filter(Boolean).map(normRecurring)));
   const services=new Set([...labels].map(serviceKey).filter(Boolean));
-  const matched=new Set(Object.values(settings.recurringResolved||{}));
+  const cardLinks=Object.values(settings.cardPayments||{}).flat();
+  const matched=new Set([...Object.values(settings.recurringResolved||{}),...cardLinks]);
   const resolved=settings.recurringResolved||{};
-  const used=new Set(Object.values(plan?.links||{}));
+  const used=new Set([...Object.values(plan?.links||{}),...cardLinks]);
   const expenses=movements.filter(m=>m.type==="expense");
-  if(!expenses.some(m=>m.recurring?.enabled&&!m.recurring.paused))return {pending:[],used,available:[]};
+  if(!expenses.some(m=>m.recurring?.enabled&&!m.recurring.paused))return {pending:[],used,cleared:[],available:[]};
   const payments=expenses.filter(m=>!m.recurring?.enabled&&!/^(plan-|cuota-|resumen-|rec-pay-)/.test(m.id)&&!used.has(m.id));
   const byId=new Map(expenses.map(m=>[m.id,m]));
   const dates=new Map();
@@ -48,23 +49,25 @@ export function recurringLedger(movements,settings,reference=new Date(),end=toIS
     }
   }
   rows.sort((a,b)=>a.date.localeCompare(b.date)||a.key.localeCompare(b.key));
-  const latest=new Map();
+  const latest=new Map(),cleared=[];
   const pending=rows.filter(r=>{
     const actual=byId.get(resolved[r.key])||byId.get("rec-pay-"+r.key);
     if(actual&&actual.date<=today&&r.source.recurring.frequency==="monthly")latest.set(r.source.id,actual.amount);
     if(latest.has(r.source.id))r.amount=latest.get(r.source.id);
     const paid=resolved[r.key];
-    if(paid===true||byId.has("rec-pay-"+r.key))return false;
-    if(paid&&byId.has(paid)&&!used.has(paid)){used.add(paid);return false;}
+    if(paid===true)return false;
+    if(byId.has("rec-pay-"+r.key)){cleared.push({...r,payment:actual});return false;}
+    if(paid&&byId.has(paid)&&!used.has(paid)){used.add(paid);cleared.push({...r,payment:actual});return false;}
     return true;
   }).filter(r=>{
     const m=r.source;
     const match=dates.get(r.date)?.find(x=>!used.has(x.id)&&!matched.has(x.id)&&x.amount===r.amount&&
       normRecurring(x.description)===normRecurring(m.description)&&normRecurring(x.category)===normRecurring(m.category));
-    if(!match)return true;
+    if(!match||settings.recurringRejected?.[r.key]?.includes(match.id))return true;
+    cleared.push({...r,payment:match,automatic:true});
     used.add(match.id);return false;
   });
-  return {pending,used,available:payments.filter(m=>!used.has(m.id))};
+  return {pending,used,cleared,available:payments.filter(m=>!used.has(m.id))};
 }
 export function getPendingRecurringExpenses(movements,reference=new Date(),settings={}){
   const end=toISODate(new Date(reference.getFullYear(),reference.getMonth()+1,0,12));
@@ -113,15 +116,16 @@ export function monthlyPlan(movements,settings,reference=new Date()){
   if(!plan||plan.currency!==settings.currency)return [];
   const month=toISODate(reference).slice(0,7);
   const last=daysInCurrentMonth(reference);
-  const linked=new Set(Object.values(plan.links||{}));
+  const linked=new Set([...Object.values(plan.links||{}),...Object.values(settings.cardPayments||{}).flat()]);
   const norm=v=>String(v||"").trim().toLowerCase().replace(/\s+/g," ");
   const rows=plan.entries.filter(e=>(!e.starts||e.starts<=month)&&(!e.ends||e.ends>=month)).filter(e=>e.type!=="income"||profileOf(settings)!=="independent").map(entry=>{
     const id="plan-"+month+"-"+entry.key;
-    const day=Math.min(last,entry.day||last);
+    const scheduledDay=plan.estimatedDays?.[id]??entry.day;
+    const day=Math.min(last,scheduledDay||last);
     const date=entry.type==="income"?salaryDate(entry,reference):month+"-"+String(day).padStart(2,"0");
     const extra=entry.type==="expense"?{variable:isVariable(entry),...invoiceValue(plan,entry,month,movements)}:{};
     const exact=plan.dates?.[id];
-    return {...entry,...extra,id,date:exact||date,day:exact?Number(exact.slice(-2)):entry.day,exact:!!exact,month};
+    return {...entry,...extra,id,date:exact||date,day:exact?Number(exact.slice(-2)):scheduledDay,exact:!!exact,month};
   });
   if(month===plan.trackedMonth)rows.push(...(plan.arrears||[]));
   const used=new Set();
@@ -129,7 +133,7 @@ export function monthlyPlan(movements,settings,reference=new Date()){
   const result=rows.map(row=>{
     const recorded=movements.find(m=>m.type===row.type&&(m.id===row.id||m.id===plan.links?.[row.id]));
     const done=!!recorded||!!plan.ignored?.[row.id]||!!settings.plans?.some(p=>p.billId===row.id);
-    const options=done?[]:movements.filter(m=>m.type===row.type&&!linked.has(m.id)&&
+    const options=done?[]:movements.filter(m=>m.type===row.type&&m.category!=="Ahorro"&&!linked.has(m.id)&&
       !Object.values(settings.recurringResolved||{}).includes(m.id)&&
       !/^(plan-|cuota-|resumen-|rec-pay-)/.test(m.id)&&(m.date.startsWith(row.month)||row.overdue&&m.date.startsWith(month))&&!plan.rejected?.[row.id]?.includes(m.id));
     return {...row,done,amount:row.cents/100,options,possible:null};
@@ -160,16 +164,18 @@ export function rollPlan(movements,settings,reference=new Date()){
   const from=plan.trackedMonth;
   if(!from||!/^\d{4}-\d{2}$/.test(from))return {...plan,trackedMonth:month,arrears:[]};
   if(from>month)return null;
-  const arrears=[];
+  const arrears=[], past={...plan.past};
   const d=parseLocalDate(from+"-01");
   for(let i=0;i<120&&toISODate(d).slice(0,7)<month;i++,d.setMonth(d.getMonth()+1)){
     for(const row of monthlyPlan(movements,settings,d)){
-      if(row.type!=="expense"||row.done)continue;
+      if(row.type!=="expense")continue;
       const {label,id,cents,date,key,day,month:period,timing,variable,invoiced}=row;
-      arrears.push({label,id,cents,date,key,day,provider:row.provider,remind:row.remind,exact:row.exact,month:period,type:"expense",timing,variable,invoiced,overdue:true});
+      const snapshot={label,id,cents,date,key,day,provider:row.provider,remind:row.remind,exact:row.exact,month:period,type:"expense",timing,variable,invoiced,overdue:true};
+      if(!row.done)arrears.push(snapshot);
+      else if(!plan.ignored?.[id])past[id]=snapshot;
     }
   }
-  return {...plan,trackedMonth:month,arrears};
+  return {...plan,trackedMonth:month,arrears,past};
 }
 
 export const getPrediction = (movements, settings, reference = new Date(), baseOnly=false) => {
@@ -194,7 +200,7 @@ export const getPrediction = (movements, settings, reference = new Date(), baseO
   const pendingRecurring = groupRecurring(ledger.pending);
   for(const entry of pendingPlan.filter(e=>e.type==="expense")){
 
-    pendingRecurring.push({description:String(entry.label).replaceAll("&","&amp;").replaceAll("<","&lt;"),occurrences:1,pendingAmount:entry.amount});
+    pendingRecurring.push({description:String(entry.provider||entry.label).replaceAll("&","&amp;").replaceAll("<","&lt;"),occurrences:1,pendingAmount:entry.amount});
   }
   const month = toISODate(reference).slice(0,7);
   for (const row of installments(settings, movements)) {
@@ -203,7 +209,7 @@ export const getPrediction = (movements, settings, reference = new Date(), baseO
       occurrences: 1, pendingAmount: row.cents / 100
     });
   }
-  const recurringPendingTotal = pendingRecurring.reduce((sum, item) => sum + item.pendingAmount, 0);
+  const recurringPendingTotal = pendingRecurring.reduce((sum, item) => sum + Math.round(item.pendingAmount*100), 0)/100;
   const projected = accumulated + blendedDaily * remainingDays + recurringPendingTotal;
   const budget = Number(settings.monthlyBudget || 0);
   const difference = budget ? budget - projected : 0;
@@ -327,11 +333,11 @@ export function untilPayday(movements,settings,available,reference=new Date()){
   }
   const span=days(target,today);
   if(!(span>0&&span<=62))return null;
-  const labels=new Set(),linked=new Set(Object.values(settings.monthPlan?.links||{}));
+  const labels=new Set(),linked=new Set([...Object.values(settings.monthPlan?.links||{}),...Object.values(settings.cardPayments||{}).flat()]);
   const commitments=new Map(),items=[],unknown=new Map();
-  const add=(date,amount,label="Pago previsto",dated=true)=>{
+  const add=(date,amount,label="Pago previsto",dated=true,estimated=false,period=date.slice(0,7))=>{
     if(date>=target)return;
-    items.push({label,amount:amount/100,date:dated?date:null});
+    items.push({label,amount:amount/100,date:dated?date:null,estimated,period});
     const key=date<today?today:date;
     commitments.set(key,(commitments.get(key)||0)+amount);
   };
@@ -345,19 +351,19 @@ export function untilPayday(movements,settings,available,reference=new Date()){
     const period=row.date.slice(0,7);
     if(!row.day&&period===target.slice(0,7)){
       if(!row.timing){
-        if(!row.overdue&&row.month===month)add(today,row.cents,row.label,false);
+        if(!row.overdue&&row.month===month)add(today,row.cents,row.provider||row.label,false,true,row.month);
         continue;
       }
       if(row.timing==="after")continue;
-      add(today,row.cents,row.label,false);
-    }else add(row.date,row.cents,row.label,!!row.day);
+      add(today,row.cents,row.provider||row.label,false,true,row.month);
+    }else add(row.date,row.cents,row.provider||row.label,!!row.day,!row.exact||row.variable&&!row.invoiced,row.month);
   }
   for(const r of installments(settings,movements))if(!r.paid)add(r.date,r.cents,r.statement?"Resumen · "+r.plan.label:r.plan.label+" · "+r.number+"/"+r.plan.count);
   const lastDay=new Date(Date.parse(target)-86400000).toISOString().slice(0,10);
   const ledger=recurringLedger(movements,settings,reference,lastDay);
   for(const id of ledger.used)linked.add(id);
   for(const row of ledger.pending)
-    add(row.date,cents(row.amount),row.label);
+    add(row.date,cents(row.amount),row.label,true,true);
   // El saldo general incluye movimientos futuros. Deshacerlos y aplicar solo gastos hasta el cobro.
   let funds=cents(available);
   for(const m of movements)if(m.date>today){
@@ -393,12 +399,12 @@ export function cashWindow(movements,settings,metrics,reference=new Date(),extra
   const recorded=movements.reduce((v,m)=>m.date>today?v:v+(m.type==="income"?1:-1)*Math.round(m.amount*100),0)/100;
   const f=untilPayday(movements,settings,metrics.balance-reserve,reference);
   const future=movements.filter(m=>m.type==="expense"&&m.date>today&&m.date.slice(0,7)===today.slice(0,7)).reduce((n,m)=>n+m.amount,0);
-  const free=f?.target?f.free:recorded-reserve-p.recurringPendingTotal-future;
+  const free=f?.target?f.free:Math.round((recorded-reserve-p.recurringPendingTotal-future)*100)/100;
   const span=f?.span||p.remainingDays+1;
   const raw=Math.max(0,Math.floor(Math.round(free*100)/(100*span)));
   const limited=p.budget>0&&p.recommendedDaily<raw;
   const cap=limited?p.recommendedDaily:raw;
-  const uncertain=p.planRows.filter(r=>r.uncertain);
+  const uncertain=p.planRows.filter(r=>r.uncertain||r.type==="expense"&&r.possible);
   const unpriced=p.planRows.filter(r=>r.type==="expense"&&!r.done&&!r.possible&&!r.cents&&
     (!f?.target||r.date<f.target||!r.day&&r.timing!=="after"));
   const review=!!(uncertain.length||f?.unknown?.length||unpriced.length);
