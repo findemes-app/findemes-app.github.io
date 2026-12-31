@@ -171,3 +171,62 @@ export function parseReceipt(input,today,currency="ARS"){
     return {...result,reason:mismatch?"Las cuentas no coinciden. Revisá el total.":"¿Este es el monto que pagaste?"};
   return {...result,cents:chosen.cents,options:[]};
 }
+
+// Retornar solo campos que el formulario necesita. Nunca devolver texto crudo de tarjeta.
+export function documentFields(input,mode,today,currency="ARS"){
+  const rows=asRows(input).filter(r=>r.quality>=50);
+  const text=rows.map(r=>r.line).join("\n");
+  const receipt=parseReceipt(input,today,currency);
+  const findDate=re=>{
+    const dates=[];
+    for(let i=0;i<rows.length;i++){
+      const line=rows[i].line;
+      if(!re.test(line)||/\b(anterior|segundo|2do|2°|posterior|cae|cai|ultimo cierre)\b/.test(line))continue;
+      const matches=[...line.matchAll(calendar)];
+      const candidate=matches.length?line:rows[i+1]?.line||"";
+      const found=[...candidate.matchAll(calendar)];
+      if(found.length===1&&!/\b(cae|cai)\b/.test(candidate)){
+        const d=receiptDate([{line:found[0][0]}],"2099-12-31");
+        if(d)dates.push(d);
+      }
+    }
+    return uniq(dates).length===1?dates[0]:"";
+  };
+  const due=findDate(/\b(vencimiento|vence|venc|vto|pagar hasta|fecha limite)\b/);
+  const closing=findDate(/\b(cierre|cierra)\b/);
+  const service=text.match(/\b(edenor|edesur|edelap|aysa|metrogas|naturgy|camuzzi|ecogas|movistar|claro|telecom|personal flow|fibertel|telecentro|iplan|directv|monotributo|agip|arba|epec|edemsa)\b/)?.[0];
+  const safeLabel=re=>{
+    const raw=rows.map(r=>r.line).find(l=>re.test(l));
+    return (raw?.replace(re,"")||"").replace(/[^a-zñ ]/g," ").replace(/\s+/g," ").trim().slice(0,40);
+  };
+  const title=v=>v.replace(/\b[a-z]/g,s=>s.toUpperCase());
+  if(mode==="card"){
+    const brand=text.match(/\b(visa|master ?card|amex|american express|cabal|naranja x)\b/)?.[0];
+    const bank=text.match(/\b(macro|galicia|santander|provincia|nacion|bbva|ciudad|icbc|supervielle|patagonia|brubank|hsbc|credicoop|comafi|hipotecario)\b/)?.[0];
+    const ends=new Set();
+    for(const line of rows.map(r=>r.line)){
+      for(const m of line.matchAll(/(?:[x•*]{3,}|terminada en|ultimos (?:4|cuatro)|\b(?:\d{4}[ -]?){3})\s*(\d{4})\b/g))ends.add(m[1]);
+    }
+    const totals=[],quotas=[];
+    for(const {line} of rows){
+      if(/\b(minimo|anterior|parcial|cuota|vencido|interes|limite|subtotal|disponible|credito|a favor)\b/.test(line))continue;
+      if(!/\b(total a pagar|total del resumen|saldo (?:actual|del resumen|a pagar)|importe a pagar|total en pesos)\b/.test(line))continue;
+      const hits=amounts(line).filter(x=>!x.negative&&x.marked);
+      if(hits.length===1)totals.push(hits[0].cents);
+    }
+    for(const {line} of rows){
+      const m=line.match(/\b(?:cuota|c\.?)\s*(\d{1,2})\s*(?:\/|de)\s*(\d{1,2})\b/);
+      if(!m||+m[1]>+m[2]||!+m[1]||/usd|dolar|u\$s|us\$/.test(line))continue;
+      const hits=amounts(line).filter(x=>x.marked&&!x.negative);
+      if(hits.length===1)quotas.push({number:+m[1],count:+m[2],cents:hits[0].cents});
+    }
+    return {name:title([brand,bank].filter(Boolean).join(" ")),last4:ends.size===1?[...ends][0]:"",
+      closing,due,cents:!receipt.foreign&&uniq(totals).length===1?totals[0]:null,quotas:receipt.foreign?[]:quotas.slice(0,25)};
+  }
+  const recipient=mode==="income"?safeLabel(/^(?:cliente|receptor|razon social del receptor|facturado a)\s*[:\-]?\s*/):
+    safeLabel(/^(?:destinatario|beneficiario|transferido a)\s*[:\-]?\s*/);
+  const name=service?title(service):title(recipient)||receipt.description;
+  return {name,due,cents:receipt.blocked||receipt.foreign?null:receipt.cents,date:receipt.date,
+    period:text.match(/periodo\s*[:\-]?\s*(\d{2}[\/-]\d{4})\b/)?.[1]||"",
+    service:!!service,category:receipt.category,transfer:receipt.kind==="Transferencia"};
+}
