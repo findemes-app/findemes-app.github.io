@@ -27,10 +27,12 @@ export const CalculatorModal = ({ settings, calculator }) => {
         <form class="form-stack" data-form="calculator">
           <input type="hidden" name="tab" value="${tab}" />
           ${calculatorFields(tab, calculator)}
+          ${tab==="quick"?`<div class="keys22">${["C","⌫","%","/","7","8","9","*","4","5","6","-","1","2","3","+","0",",","="].map(key=>`<button type="button" data-key="${key}" data-action="key22">${({"/":"÷","*":"×","-":"−"})[key]||key}</button>`).join("")}</div>`:""}
           <div class="result-box">
             <span>Resultado</span>
             <strong>${result}</strong>
           </div>
+          ${tab==="quick"?'<div class="fd-pair"><button type="button" class="ghost-btn" data-action="key22" data-key="expense">Usar en gasto</button><button type="button" class="ghost-btn" data-action="key22" data-key="simulate">¿Me alcanza?</button></div>':""}
         </form>
       </div>
     </div>
@@ -58,7 +60,7 @@ const calculatorFields = (tab, calculator) => {
     `;
   }
   return `
-    <label>Cuenta rápida <input data-calc name="expression" type="text" inputmode="decimal" placeholder="Ej: 1200+350/2" value="${String(calculator.expression||"").replaceAll("&","&amp;").replaceAll('"',"&quot;")}" /></label>
+    <label>Cuenta rápida <input data-calc name="expression" type="text" inputmode="none" autocomplete="off" maxlength="100" placeholder="Ej: 1200+350/2" value="${String(calculator.expression||"").replaceAll("&","&amp;").replaceAll('"',"&quot;")}" /></label>
   `;
 };
 
@@ -79,13 +81,31 @@ export const getCalculatorResult = (calculator, currency) => {
   }
   try {
     const raw=String(calculator.expression||"");
-    if(/[^0-9+\-*/()., ]/.test(raw))return "Revisá la cuenta";
+    if(/[^0-9%+\-*/()., ]/.test(raw))return "Revisá la cuenta";
     const expression=raw.replace(/[\d.,]+/g,part=>{
       if(/^\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/.test(part))return part.replaceAll(".","").replace(",",".");
       return part.replace(",",".");
     });
     if (!expression.trim()) return money(0, currency);
-    const value = Function(`"use strict"; return (${expression})`)();
+    let pos=0;
+    const exp=expression.replaceAll(" ","");
+    const factor=()=>{
+      if(exp[pos]==="-"){pos++;return -factor();}
+      if(exp[pos]==="+"){pos++;return factor();}
+      let v;
+      if(exp[pos]==="("){pos++;v=compute();if(exp[pos++]!==")")throw Error();}
+      else{
+        const match=exp.slice(pos).match(/^(?:\d+(?:\.\d*)?|\.\d+)/);
+        if(!match)throw Error();
+        pos+=match[0].length;v=Number(match[0]);
+      }
+      if(exp[pos]==="%"){pos++;v/=100;}
+      return v;
+    };
+    const term=()=>{let v=factor();while(exp[pos]==="*"||exp[pos]==="/")v=exp[pos++]==="*"?v*factor():v/factor();return v;};
+    const compute=()=>{let v=term();while(exp[pos]==="+"||exp[pos]==="-")v=exp[pos++]==="+"?v+term():v-term();return v;};
+    const value=compute();
+    if(pos!==exp.length||Math.abs(value)>99999999999)throw Error();
     return Number.isFinite(value) ? money(value,currency) : "Revisá la cuenta";
   } catch {
     return "Revisa la cuenta";
