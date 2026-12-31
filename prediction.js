@@ -198,13 +198,19 @@ export const getPrediction = (movements, settings, reference = new Date(), baseO
   const historyAverageDaily = historicalDailyAverage(movements.filter(variable), reference);
   const blendedDaily = historyAverageDaily > 0 ? dailyVariable * 0.65 + historyAverageDaily * 0.35 : dailyVariable;
   const pendingRecurring = groupRecurring(ledger.pending);
+  // Misma lista y mismos importes que la proyección, también sin fecha de cobro.
+  const monthItems=ledger.pending.map(r=>({date:r.date,amount:r.amount,label:r.label,estimated:true}));
   for(const entry of pendingPlan.filter(e=>e.type==="expense")){
 
+    monthItems.push({id:entry.id,label:entry.provider||entry.label,amount:entry.amount,date:entry.day?entry.date:null,
+      period:entry.month,estimated:!entry.exact||entry.variable&&!entry.invoiced});
     pendingRecurring.push({description:String(entry.provider||entry.label).replaceAll("&","&amp;").replaceAll("<","&lt;"),occurrences:1,pendingAmount:entry.amount});
   }
   const month = toISODate(reference).slice(0,7);
   for (const row of installments(settings, movements)) {
-    if (!row.paid && row.date.slice(0,7) <= month) pendingRecurring.push({
+    if(row.paid||row.date.slice(0,7)>month)continue;
+    monthItems.push({date:row.date,amount:row.cents/100,label:cardLabel(row),estimated:isEstimate(row,settings)});
+    pendingRecurring.push({
       description: (row.statement?"Resumen de tarjeta":"Tarjeta · cuota " + row.number + "/" + row.plan.count) + " · " + formatDate(row.date),
       occurrences: 1, pendingAmount: row.cents / 100
     });
@@ -216,7 +222,7 @@ export const getPrediction = (movements, settings, reference = new Date(), baseO
   const availableNow = budget ? Math.max(budget - accumulated - recurringPendingTotal, 0) : 0;
   const budgetCap = Math.floor(availableNow / (remainingDays+1));
   const margin = baseOnly?null:cashWindow(movements,settings,getDashboardMetrics(movements,settings,reference),reference,0,
-    {planRows,remainingDays,recurringPendingTotal,blendedDaily,budget,availableNow,recommendedDaily:budgetCap});
+    {planRows,monthItems,remainingDays,recurringPendingTotal,blendedDaily,budget,availableNow,recommendedDaily:budgetCap});
   const recommendedDaily=baseOnly?budgetCap:margin.review||margin.pending?null:margin.cap;
   const usedRatio = budget ? projected / budget : 0;
   const risk = !budget || usedRatio < 0.7 ? "bajo" : usedRatio < 0.95 ? "medio" : "alto";
@@ -224,7 +230,7 @@ export const getPrediction = (movements, settings, reference = new Date(), baseO
   const savingsRate = monthlyIncome ? (projectedSavings / monthlyIncome) * 100 : 0;
 
   return {
-    planRows, accumulated, availableNow,
+    planRows, monthItems, accumulated, availableNow,
     monthlyIncome,
     averageDaily,
     historyAverageDaily,
@@ -297,6 +303,9 @@ export function comparePurchase({movements, settings}, offer, reference = new Da
   throw new Error("El primer vencimiento debe estar dentro de los próximos 12 meses.");
 }
 
+const cardLabel=r=>r.statement?"Resumen · "+r.plan.label:r.plan.label+" · "+r.number+"/"+r.plan.count;
+const isEstimate=(row,s)=>!s.cards?.find(c=>c.id===row.plan.card)?.cycles?.[row.date.slice(0,7)];
+
 // Proyección local. El sueldo esperado marca el límite del período, nunca suma saldo.
 export function untilPayday(movements,settings,available,reference=new Date()){
   if(profileOf(settings)==="independent")return null;
@@ -335,9 +344,9 @@ export function untilPayday(movements,settings,available,reference=new Date()){
   if(!(span>0&&span<=62))return null;
   const labels=new Set(),linked=new Set([...Object.values(settings.monthPlan?.links||{}),...Object.values(settings.cardPayments||{}).flat()]);
   const commitments=new Map(),items=[],unknown=new Map();
-  const add=(date,amount,label="Pago previsto",dated=true,estimated=false,period=date.slice(0,7))=>{
+  const add=(date,amount,label="Pago previsto",dated=true,estimated=false,period=date.slice(0,7),id="")=>{
     if(date>=target)return;
-    items.push({label,amount:amount/100,date:dated?date:null,estimated,period});
+    items.push({id,label,amount:amount/100,date:dated?date:null,estimated,period});
     const key=date<today?today:date;
     commitments.set(key,(commitments.get(key)||0)+amount);
   };
@@ -351,14 +360,14 @@ export function untilPayday(movements,settings,available,reference=new Date()){
     const period=row.date.slice(0,7);
     if(!row.day&&period===target.slice(0,7)){
       if(!row.timing){
-        if(!row.overdue&&row.month===month)add(today,row.cents,row.provider||row.label,false,true,row.month);
+        if(!row.overdue&&row.month===month)add(today,row.cents,row.provider||row.label,false,true,row.month,row.id);
         continue;
       }
       if(row.timing==="after")continue;
-      add(today,row.cents,row.provider||row.label,false,true,row.month);
-    }else add(row.date,row.cents,row.provider||row.label,!!row.day,!row.exact||row.variable&&!row.invoiced,row.month);
+      add(today,row.cents,row.provider||row.label,false,true,row.month,row.id);
+    }else add(row.date,row.cents,row.provider||row.label,!!row.day,!row.exact||row.variable&&!row.invoiced,row.month,row.id);
   }
-  for(const r of installments(settings,movements))if(!r.paid)add(r.date,r.cents,r.statement?"Resumen · "+r.plan.label:r.plan.label+" · "+r.number+"/"+r.plan.count);
+  for(const r of installments(settings,movements))if(!r.paid)add(r.date,r.cents,cardLabel(r),true,isEstimate(r,settings));
   const lastDay=new Date(Date.parse(target)-86400000).toISOString().slice(0,10);
   const ledger=recurringLedger(movements,settings,reference,lastDay);
   for(const id of ledger.used)linked.add(id);
@@ -398,8 +407,11 @@ export function cashWindow(movements,settings,metrics,reference=new Date(),extra
   const reserve=(history.kept+savings.remaining+Math.max(Math.round(extraReserve*100),savings.deposits))/100;
   const recorded=movements.reduce((v,m)=>m.date>today?v:v+(m.type==="income"?1:-1)*Math.round(m.amount*100),0)/100;
   const f=untilPayday(movements,settings,metrics.balance-reserve,reference);
-  const future=movements.filter(m=>m.type==="expense"&&m.date>today&&m.date.slice(0,7)===today.slice(0,7)).reduce((n,m)=>n+m.amount,0);
-  const free=f?.target?f.free:Math.round((recorded-reserve-p.recurringPendingTotal-future)*100)/100;
+  const later=movements.filter(m=>m.type==="expense"&&m.date>today&&m.date.slice(0,7)===today.slice(0,7));
+  const future=later.reduce((n,m)=>n+Math.round(m.amount*100),0)/100;
+  const items=f?.items||[...p.monthItems,...later.map(m=>({label:m.description||m.category,date:m.date,amount:m.amount}))];
+  const scheduled=items.reduce((n,m)=>n+Math.round(m.amount*100),0)/100;
+  const free=(Math.round(recorded*100)-Math.round(reserve*100)-Math.round(scheduled*100))/100;
   const span=f?.span||p.remainingDays+1;
   const raw=Math.max(0,Math.floor(Math.round(free*100)/(100*span)));
   const limited=p.budget>0&&p.recommendedDaily<raw;
@@ -411,7 +423,7 @@ export function cashWindow(movements,settings,metrics,reference=new Date(),extra
   const room=free-(f?.target?(f.pace||0)*span:p.blendedDaily*p.remainingDays);
   const purchaseLimited=p.budget>0&&p.availableNow<room;
   const purchase=purchaseLimited?p.availableNow:room;
-  return {...f,raw,cap,limited,free,recorded,reserve,savings,protected:protection(savings,recorded,free,history),future,span,review,uncertain,unpriced,purchase,purchaseLimited,
+  return {...f,today,items,scheduled,raw,cap,limited,free,recorded,reserve,savings,protected:protection(savings,recorded,free,history),future,span,review,uncertain,unpriced,purchase,purchaseLimited,
     cut:Math.max(0,Math.ceil((f?.pace||0)-cap))};
 }
 
