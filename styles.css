@@ -1970,3 +1970,66 @@ summary{cursor:pointer}
  .fd-app .fd-total h1{font-size:min(2.65rem,calc(123vw / var(--digits)))}
  .fd-app .topbar:has(.back22) .fd-brand svg{display:none}
 }
+
+/* 2.3 · Cuaderno de pagos */
+.fd-app .book23 {min-width:0;overflow-wrap:anywhere}
+.fd-app section.book23 {display:grid;grid-template-columns:minmax(0,1fr);gap:0;padding:0 16px}
+.fd-app .pair23,.fd-app .pay23 summary{display:flex;align-items:center;justify-content:space-between;gap:5px 10px;min-width:0;flex-wrap:wrap}
+.fd-app .book23 button:not(.primary-btn):not(.ghost-btn):not(.icon-btn){font:inherit;color:var(--primary);font-weight:650;background:transparent;padding:7px 0;border:0;min-height:42px;box-shadow:none}
+.fd-app .month23 button[data-step]:not(.primary-btn):not(.ghost-btn){font-size:1.6rem;width:42px}
+.fd-app .month23 button[data-step="0"]:not(.primary-btn):not(.ghost-btn){font-size:1rem;width:auto;text-transform:capitalize;color:var(--text)}
+.fd-app .tabs23{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-bottom:1px solid var(--line);gap:8px}
+.fd-app .book23 .tabs23 button[aria-pressed]:not(.primary-btn):not(.ghost-btn){display:grid;gap:5px;padding:11px 2px 14px;text-align:left;border-radius:0;color:var(--muted);border-bottom:3px solid transparent;line-height:1.25}
+.fd-app .book23 .tabs23 button[aria-pressed=true]:not(.primary-btn):not(.ghost-btn){color:var(--primary);border-color:var(--primary)}
+.fd-app .tabs23 span{font-size:.855rem}
+.fd-app .tabs23 b{font-size:clamp(.95rem,4.4vw,1.35rem);letter-spacing:-.035em;font-variant-numeric:tabular-nums}
+.fd-app .pay23{padding:15px 0 10px;line-height:1.35;min-width:0}
+.fd-app .pay23+.pay23,.fd-app .book23>.more23{border-top:1px solid var(--line)}
+.fd-app .book23 .pay23 .pair23 button:not(.primary-btn):not(.ghost-btn){font-size:.9rem;min-height:40px}
+.fd-app .pay23 b,.fd-app .pay23 strong{font-size:1rem;color:var(--text);font-weight:680}
+.fd-app .pay23 small,.fd-app .modal-card.book23 small{display:block;color:var(--muted);font-size:.85rem;font-weight:460}
+.fd-app .pay23 small.late23{color:var(--danger,#b54732);font-weight:650}
+.fd-app .pay23 details>summary{color:var(--muted);font-size:.8rem;padding:4px 0;cursor:pointer}
+.fd-app .pay23 details button,.fd-app details.pay23 button,.fd-app .more23>button{display:block;text-align:left}
+.fd-app details.pay23>summary{padding:3px 0 7px;cursor:pointer;list-style:none}
+.fd-app details.pay23>summary::-webkit-details-marker{display:none}
+.fd-app details.pay23>summary small{flex-basis:100%}
+.fd-app details.pay23>summary small:after{content:"›";float:right;font-size:1.12rem;color:var(--primary)}
+.fd-app details.pay23[open]>summary small:after{content:"⌄"}
+.fd-app details.pay23>summary span{display:flex;align-items:center;gap:7px;color:var(--primary)}
+.fd-app .done23 .icon{width:17px;height:17px;flex-shrink:0}
+.fd-app .more23{min-width:0}
+.fd-app .more23 summary{font-weight:640;cursor:pointer;padding:10px 0;color:var(--primary)}
+.fd-app .book23 select,.fd-app .more23 select{max-width:100%;width:100%;min-width:0}
+.fd-app .book23 input,.fd-app form[data-form="bill22"] input{min-width:0;max-width:100%}
+.fd-app .book23 .form-stack,.fd-app .more23 .form-stack{min-width:0;grid-template-columns:minmax(0,1fr)}
+.fd-app .blank23{padding:25px 0;text-align:center;color:var(--muted)}
+.fd-app .book23 .grid22 button[data-day]:not(.primary-btn):not(.ghost-btn){display:grid;align-content:center;justify-items:center;gap:3px;min-height:41px;padding:1px;font-size:.96rem;font-weight:520;color:var(--text);border-radius:7px}
+.fd-app .grid22 i{min-height:6px}
+.fd-app .book23 .grid22 button.today23[data-day]{outline:1px solid var(--primary);outline-offset:-2px}
+.fd-app .book23 .grid22 button[aria-pressed=true][data-day]:not(.primary-btn):not(.ghost-btn){background:#005440;color:white}
+.fd-app .legend23{display:flex;align-items:center;justify-content:center;gap:6px 12px;flex-wrap:wrap;margin:14px 0 8px;color:var(--muted);font-size:.76rem}
+.fd-app .legend23 span{display:flex;align-items:center;gap:4px}
+.fd-app .legend23 em,.fd-app .grid22 em{width:6px;height:6px;border-radius:50%;background:#e69b36}
+.fd-app .book23 em.close{background:#9293ce}
+.fd-app .book23 em.income{background:#419deb}
+.fd-app .book23 em.paid{background:#2abb84}
+.fd-app .dates22>.ghost-btn{margin:10px 0 16px}
+.fd-app form[data-form="bill22"] [hidden]{display:none!important}
+.fd-app form[data-form="bill22"] .switch{display:flex;gap:10px;align-items:center}
+.fd-app .modal-card.book23{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+
+
+.fd-app article.pay23{position:relative}
+.fd-app article.pay23>.pair23:first-child{padding-right:42px}
+.fd-app .pay23 details>summary{position:absolute;top:4px;right:-6px;display:flex;align-items:center;justify-content:center;width:42px;height:42px;color:var(--primary);letter-spacing:1px;font-size:.86rem;list-style:none}
+.fd-app .pay23 details>summary::-webkit-details-marker{display:none}
+.fd-app .pay23 details[open]>summary{background:var(--surface-soft);border-radius:6px}
+.fd-app .book23 .pair23 b,.fd-app .book23 summary b{font-variant-numeric:tabular-nums}
+.fd-app [data-invoice-period]{color:var(--muted);font-weight:480;font-size:.85rem}
+.fd-app .book23 .pair23 button[data-action="pay23"]:not(.ghost-btn):not(.primary-btn){text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--line)}
+.fd-app [data-screen="month"] button{min-width:0}
+@media (min-width:780px){
+ .fd-app[data-screen=month] .content,.fd-app[data-screen=calendar] .content,.fd-app[data-screen=services] .content,.fd-app[data-screen=bill] .content{width:min(100%,650px);margin-inline:auto}
+ .fd-app .book23 .grid22 button[data-day]:not(.primary-btn):not(.ghost-btn){min-height:48px}
+}

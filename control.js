@@ -1,7 +1,9 @@
 import {todayISO,toISODate,parseLocalDate,formatDate} from "./dateUtils.js?v=15";
-import {eventList,cardName,monthOf,dateIn,validDate,shift,protectionLog} from "./agenda.js?v=22";
-import {profileOf,serviceKey,receivables,savingsFor} from "./finance.js?v=22";
-import {monthlyPlan,recurringLedger,installments,firstDue} from "./prediction.js?v=22";
+import {eventList,cardName,monthOf,dateIn,validDate,shift,protectionLog} from "./agenda.js?v=23";
+import {pendingRow,paidRow} from "./notebook.js?v=23";
+import {book,applyPayment,compatibleBills,planKey,previousBill} from "./payments.js?v=23";
+import {profileOf,isVariable,matchesService,invoiceValue,receivables,savingsFor} from "./finance.js?v=23";
+import {monthlyPlan,recurringLedger,installments,firstDue} from "./prediction.js?v=23";
 import {setAmount,amountValue} from "./amounts.js?v=1";
 import {money} from "./calculations.js?v=21";
 import {icon} from "./icons.js?v=15";
@@ -17,14 +19,14 @@ export function breakdown(state,f){
   const income=state.movements.filter(m=>m.type==="income"&&m.date<=todayISO()).reduce((n,m)=>n+Math.round(m.amount*100),0)/100;
   const cash=v=>money(v,state.settings.currency);
   const expenses=income-f.recorded;
-  const fixed=Math.max(0,f.recorded-f.reserve-f.free);
+  const fixed=Math.max(0,Math.round((f.recorded-f.reserve-f.free)*100)/100);
   return `<details class="fd-break"><summary>Ver detalle</summary>
     ${row("Ingresos registrados",cash(income))}
     ${expenses?row("Gastos registrados","− "+cash(expenses)):""}
     ${row("Saldo registrado",cash(f.recorded))}
     ${f.reserve?row("Ahorro reservado","− "+cash(f.reserve)):""}
-    ${fixed?row("Pagos previstos","− "+cash(fixed)):""}
-    ${(f.items||[]).map(v=>`<small>${esc(v.label)} · ${cash(v.amount)}</small>`).join("")}
+    ${fixed?row("Pagos pendientes","− "+cash(fixed)):""}
+    ${(f.items||[]).map(v=>`<small>${esc(v.label)} · ${v.date?short(v.date):v.period?month(v.period+"-01"):""}${v.estimated?" (estimado)":""} · ${cash(v.amount)}</small>`).join("")}
     ${f.free<0&&f.reserve>0?row("Parte de la reserva comprometida",cash(Math.min(-f.free,f.reserve))):""}
     ${f.pending||f.review?'<button data-action="fixed-open">Hay pagos por revisar →</button>':row(f.free+f.reserve<0?"Faltante":"Disponible",cash(f.free+f.reserve<0?-(f.free+f.reserve):Math.max(0,f.free)))}
     <button data-nav="month">Abrir Mi mes ›</button></details>`;
@@ -49,7 +51,7 @@ export function savingsBox(state,f,full=false){
 const symbols={close:"wallet",card:"wallet",income:"arrowDown",bill:"repeat"};
 function eventRow(e,s){
   const caption={close:"Cierre",card:"Vencimiento",income:"Cobro",bill:"Vence"}[e.kind];
-  const nav=["card","close"].includes(e.kind)?'data-nav="cards"':e.kind==="income"&&profileOf(s)!=="salary"?'data-nav="collections"':'data-action="fixed-open"';
+  const nav=["card","bill"].includes(e.kind)?`data-action="open-calendar23" data-period="${monthOf(e.date)}" data-day="${e.date}"`:e.kind==="close"?'data-nav="cards"' :e.kind==="income"&&profileOf(s)!=="salary"?'data-nav="collections"':'data-action="fixed-open"';
   return `<button class="event22" ${nav}>${icon(symbols[e.kind])}<span><b>${esc(e.label)}</b><small>${caption} · ${short(e.date)}${e.estimated?" · estimado":""}</small></span><b>${e.amount?fmt(e.amount,s):"›"}</b></button>`;
 }
 export function upcoming(state){
@@ -57,22 +59,33 @@ export function upcoming(state){
   if(!items.length)return "";
   return `<section class="fd-box dates22"><div class="fd-row"><h2>Próximos pagos</h2><button data-nav="calendar">Ver todos ›</button></div>${items.map(e=>eventRow(e,state.settings)).join("")}</section>`;
 }
-export function agenda(state,offset){
-  const today=todayISO(),start=dateIn(today,offset,1),stop=dateIn(start,1,1);
-  const items=events(state,start,1);
-  const label=month(start);
-  const first=(parseLocalDate(start).getDay()+6)%7;
-  const days=Number(shift(stop,-1).slice(-2));
-  return `<div class="page-head"><h1>Calendario</h1><button data-nav="month" class="ghost-btn">Mi mes</button></div>
-    <section class="fd-box dates22"><div class="fd-row"><button aria-label="Mes anterior" data-action="cal-month" data-step="-1">‹</button><b>${label}</b><button aria-label="Mes siguiente" data-action="cal-month" data-step="1">›</button></div>
+export function agenda(state,offset,selected=""){
+  const today=todayISO(),start=dateIn(today,offset,1),stop=dateIn(start,1,1),period=monthOf(start);
+  const b=book(state,period),s=state.settings;
+  const items=events(state,start,1).filter(e=>e.kind==="close"||e.kind==="income"&&period>=monthOf(today));
+  for(const r of b.pending)if(!r.undated&&monthOf(r.date)===period)
+    items.push({date:r.date,kind:"bill",r});
+  for(const r of [...b.paid,...b.transfers])items.push({date:r.date,kind:"paid",r});
+  for(const m of state.movements)if(m.type==="income"&&monthOf(m.date)===period&&m.date<=today)
+    items.push({date:m.date,kind:"received",label:m.description||"Ingreso",amount:Math.round(m.amount*100)});
+  items.sort((a,b)=>a.date.localeCompare(b.date));
+  const day=selected&&monthOf(selected)===period?selected:"";
+  const visible=items.filter(e=>!day||e.date===day);
+  const first=(parseLocalDate(start).getDay()+6)%7,days=Number(shift(stop,-1).slice(-2));
+  const legend={bill:"Pendiente",paid:"Pagado",close:"Cierre",income:"Cobro"};
+  return `<div class="page-head"><h1>Calendario</h1><button data-nav="month" class="ghost-btn small">Mi mes</button></div>
+    <section class="fd-box dates22 book23"><div class="fd-row"><button aria-label="Mes anterior" data-action="cal-month" data-step="-1">‹</button><b>${month(start)}</b><button aria-label="Mes siguiente" data-action="cal-month" data-step="1">›</button></div>
     <div class="grid22">${[..."LMMJVSD"].map(d=>"<small>"+d+"</small>").join("")}
     ${Array.from({length:first+days},(_,i)=>{
       if(i<first)return "<span></span>";
-      const day=i-first+1,d=dateIn(start,0,day),kinds=new Set(items.filter(e=>e.date===d).map(e=>e.kind));
-      return `<span class="${today===d?"now22":""}">${day}<i>${[...kinds].map(k=>`<em class="${k}"></em>`).join("")}</i></span>`;
+      const num=i-first+1,d=dateIn(start,0,num),list=items.filter(e=>e.date===d),kinds=new Set(list.map(e=>e.kind==="received"?"income":e.kind));
+      return `<button class="${today===d?"today23":""}" data-action="select23" aria-pressed="${d===day}" data-day="${d}" aria-label="${short(d)}, ${list.length} eventos">${num}<i>${[...kinds].map(k=>`<em class="${k}"></em>`).join("")}</i></button>`;
     }).join("")}</div>
-    ${items.map(e=>eventRow(e,state.settings)).join("")||"<p>Sin fechas agendadas.</p>"}
-    <button data-action="add-bill" class="ghost-btn">+ Agregar factura</button></section>`;
+    <div class="legend23">${Object.entries(legend).map(([k,v])=>`<span><em class="${k}"></em>${v}</span>`).join("")}</div>
+    ${day?`<div class="pair23"><strong>${parseLocalDate(day).toLocaleDateString("es-AR",{day:"numeric",month:"long"})}</strong><button data-action="select23" data-day="">Ver mes</button></div>`:""}
+    ${visible.map(e=>e.kind==="paid"?paidRow(state,e.r,period):e.kind==="bill"?pendingRow(state,e.r,period):
+      e.kind==="received"?`<div class="pay23"><div class="pair23"><b>${esc(e.label)}</b><b>${fmt(e.amount,s)}</b></div><small>Cobrado · ${short(e.date)}</small></div>`:eventRow(e,s)).join("")||'<div class="blank23">Sin eventos.</div>'}
+    ${period>=monthOf(today)?`<button data-action="add-bill" data-day="${day}" data-period="${period}" class="ghost-btn">+ Agregar factura</button>`:""}</section>`;
 }
 
 export const picker=(mode,label)=>`<div class="scan22" data-read="${mode}">
@@ -91,8 +104,8 @@ export function guideServices(d,tags,field,fmt){
       <div class="fd-bill-inputs">${field("sum"+i,item.cents).replace('min="0"',item.variable?'min="0"':'required min="0.01"').replace('placeholder="Importe"',item.variable?'placeholder="Estimado"':'placeholder="Importe"')}
       <select name="variable${i}" data-variable="${i}" aria-label="Importe"><option value="fixed">Fijo</option><option value="variable" ${item.variable?"selected":""}>Variable</option></select></div>
       ${dateChoice(item,i)}
-      ${item.newItem?`<label class="switch"><input type="checkbox" name="prior${i}" ${item.paidBefore?"checked":""}>Ya lo pagué este mes</label>`:""}
-      <button type="button" data-action="plan-item" data-label="${esc(item.label)}" class="ghost-btn">Quitar gasto</button>
+      ${item.newItem?`<label class="switch"><input type="checkbox" name="prior${i}" ${item.paidBefore?"checked":""}>Registrar como pagado hoy</label>`:""}
+      <button type="button" data-action="plan-item" data-label="${esc(item.label)}" data-remove="yes" class="ghost-btn">Quitar gasto</button>
     </div></details>`).join("")}`;
 }
 function dateChoice(e,i=""){
@@ -121,22 +134,29 @@ export function saveDates(plan,entry,now){
 }
 
 export function billView(app){
-  const {settings:s}=app.state;
+  const {settings:s,movements}=app.state;
   const plan=s.monthPlan?.currency===s.currency?s.monthPlan:null;
-  const bills=plan?.entries.filter(r=>r.type==="expense")||[];
+  const b=app.ui.billSeed||{},period=b.due?.slice(0,7)||app.ui.billPeriod||monthOf(todayISO());
+  const bills=plan?.entries.filter(r=>r.type==="expense"&&(!r.ends||r.ends>=period||r.key===app.ui.billKey))||[];
   const e=bills.find(r=>r.key===app.ui.billKey);
-  const key=e?"plan-"+monthOf(todayISO())+"-"+e.key:"";
-  const b=app.ui.billSeed||{};
-  return `<div class="page-head"><h1>${e?esc(e.label):"Agregar factura"}</h1></div>
+  const id=e?planKey(period,e.key):"";
+  const prior=plan?.arrears?.find(r=>r.id===id);
+  const value=e?invoiceValue(plan,e,period,movements):{};
+  const title=app.ui.newMonthly?"Gasto mensual":e?"Editar factura":"Agregar factura";
+  const repeat=e?!e.ends:app.ui.newMonthly;
+  return `<div class="page-head"><h1>${title}</h1></div>
     <section class="fd-box"><form data-form="bill22" class="form-stack">
-    ${picker("bill","Factura de servicio")}
-    <label>Servicio<select name="existing" data-bill-select><option value="">Nuevo servicio</option>${bills.map(r=>`<option value="${esc(r.key)}" ${e===r?"selected":""}>${esc(r.provider||r.label)}</option>`).join("")}</select></label>
+    ${picker("bill","Importar factura")}
+    <label ${bills.length?"":"hidden"}>Servicio<select name="existing" data-bill-select><option value="">Nuevo servicio</option>${bills.map(r=>`<option value="${esc(r.key)}" ${e===r?"selected":""}>${esc(r.provider||r.label)}</option>`).join("")}</select></label>
     <label>Proveedor o concepto<input required name="provider" maxlength="38" placeholder="Ej. Edenor" value="${esc(b.name||e?.provider||e?.label)}"></label>
-    <label>Importe de la factura${amount("amount",b.cents||plan?.invoices?.[key]||e?.cents)}</label>
-    ${dateChoice({...e,exactDate:b.due||plan?.dates?.[key]})}
-    <label class="switch"><input type="checkbox" name="repeat" checked>Recordar cada mes</label>
+    <label>Importe<span data-invoice-period>${month(period+"-01")}</span>${amount("amount",b.cents||prior?.cents||value.cents).replace("<input","<input required")}</label>
+    ${dateChoice({...e,...prior,day:prior?.day??plan?.estimatedDays?.[id]??e?.day,exactDate:b.due||plan?.dates?.[id]})}
+    <label>Frecuencia<select name="frequency"><option value="once">Solo esta vez</option>
+    <option value="variable" ${repeat&&(!e||isVariable(e))?"selected":""}>Mensual · importe variable</option>
+    <option value="fixed" ${repeat&&e&&!isVariable(e)?"selected":""}>Mensual · importe fijo</option></select></label>
     <label>Estado<select name="status"><option value="pending">Pendiente de pago</option><option value="paid">Ya la pagué</option></select></label>
-    <button type="submit" class="primary-btn">Guardar factura</button>
+    <label hidden data-paid-date>Fecha de pago<input disabled name="paidOn" type="date" required max="${todayISO()}" value="${todayISO()}"></label>
+    <button type="submit" class="primary-btn">Guardar</button>
     </form></section>`;
 }
 function saveBill(app,form){
@@ -145,52 +165,79 @@ function saveBill(app,form){
   if(!name||!Number.isSafeInteger(n)||n<=0)return alert("Revisá el importe y el proveedor.");
   if(s.monthPlan&&s.monthPlan.currency!==s.currency)return alert("Volvé a la moneda de tu plan para editarlo.");
   const plan=structuredClone(s.monthPlan||{currency:s.currency,entries:[],trackedMonth:month,links:{},rate:0});
-  const hit=plan.entries.find(e=>e.type==="expense"&&e.key===data.get("existing"));
-  const entry=hit||{type:"expense",key:crypto.randomUUID(),label:name,variable:true};
-  if(!hit&&plan.entries.some(r=>r.type==="expense"&&[r.label,r.provider].some(x=>x?.toLowerCase()===name.toLowerCase())))return alert("Ese servicio ya existe. Elegilo en la lista.");
-  readDates(entry,data);
-  const period=monthOf(entry.exactDate||now);
-  if(period<month&&!hit)return alert("Para una factura anterior, registrá el pago en Movimientos o elegí el servicio pendiente.");
-  if(!hit){
-    entry.starts=period;entry.cents=n;entry.estimateFrom=period;plan.entries.push(entry);
+  const fields={};
+  readDates(fields,data);
+  if(fields.exactDate&&!validDate(fields.exactDate)||fields.day&&(!Number.isInteger(fields.day)||fields.day<1||fields.day>31))return alert("Revisá la fecha.");
+  const period=fields.exactDate?monthOf(fields.exactDate):app.ui.billPeriod||month;
+  let hit=plan.entries.find(e=>e.type==="expense"&&e.key===data.get("existing"));
+  const similar=compatibleBills(plan.entries,name,period).filter(r=>r.key!==hit?.key);
+  if(!hit&&similar.length){
+    if(similar.length!==1)return alert("Hay varios servicios similares. Elegí el que corresponde.");
+    const match=similar[0];
+    if(confirm("Ya existe "+(match.provider||match.label)+". ¿Usar ese servicio? Cancelá si es otro gasto."))hit=match;
+    else if(!confirm("¿Crear otro gasto independiente? Se van a contar los dos."))return;
   }
-  const id="plan-"+period+"-"+entry.key;
+  const entry=hit||{type:"expense",key:crypto.randomUUID(),label:name,starts:period,cents:n,estimateFrom:period};
+  const id=planKey(period,entry.key);
+  if(hit&&app.ui.billPeriod<month&&app.ui.billPeriod!==period&&app.ui.billKey===hit.key)
+    return alert("Elegí una fecha dentro del mes de la factura atrasada.");
   const overdue=plan.arrears?.find(r=>r.id===id);
-  if(period<month&&!overdue)return alert("No hay una factura pendiente en ese mes.");
-  if(hit&&period>month&&hit.starts&&hit.starts>period)hit.starts=period;
-  if(!data.has("repeat"))entry.ends=period;else delete entry.ends;
-  if(plan.ignored?.[id]||plan.links?.[id]||movements.some(m=>m.id===id))return alert("Ese mes ya está resuelto. Revisá Mi mes.");
+  if(period<month&&!overdue)return alert("Para un mes anterior, elegí un pago atrasado en Mi mes.");
+  if(plan.ignored?.[id]||movements.some(m=>m.id===id||m.id===plan.links?.[id])||s.plans?.some(q=>q.billId===id))
+    return alert("Ese vencimiento ya está resuelto. Revisá Mi mes.");
   if(plan.invoices?.[id]&&!confirm("Ya hay una factura de ese mes. ¿Actualizarla?"))return;
-  if(overdue)Object.assign(overdue,{cents:n,invoiced:true,date:entry.exactDate,exact:true});
-  if(hit&&period!==month&&entry.exactDate&&period>month){
-    const cur="plan-"+month+"-"+entry.key;
-    if(!plan.ignored?.[cur]&&!plan.links?.[cur]&&!movements.some(m=>m.id===cur)&&(!entry.starts||entry.starts<=month)&&
-      confirm("¿Este vencimiento reemplaza el previsto de este mes? Si cancelás se conservan los dos.")){
-      (plan.ignored||={})[cur]=true;
+  let frequency=data.get("frequency")||(data.has("repeat")?"variable":"once");
+  if(hit&&!data.get("existing"))frequency=hit.ends?"once":isVariable(hit)?"variable":"fixed";
+  if(!hit)plan.entries.push(entry);
+  if(overdue){
+    Object.assign(overdue,fields,{cents:n,invoiced:true,date:fields.exactDate||dateIn(period+"-01",0,fields.day||31),exact:!!fields.exactDate});
+  }else{
+    const once=entry.starts&&entry.starts===entry.ends;
+    if(!once&&entry.ends&&period>entry.ends)return alert("Este gasto ya dejó de repetirse. Creá uno nuevo.");
+    if(once&&entry.starts!==period){
+      const old=planKey(entry.starts,entry.key);
+      if(movements.some(m=>m.id===old||m.id===plan.links?.[old])||s.plans?.some(q=>q.billId===old))return alert("Esa factura ya está paga.");
+      if(!confirm("¿Mover la factura al nuevo vencimiento?"))return;
+      entry.starts=period;delete plan.invoices?.[old];delete plan.dates?.[old];
+    }else if(entry.starts>period)entry.starts=period;
+    if(hit&&period>month){
+      const cur=planKey(month,entry.key);
+      if(!entry.ends&&(!entry.starts||entry.starts<=month)&&!plan.dates?.[cur]&&plan.estimatedDays?.[cur]===undefined)
+        (plan.estimatedDays||={})[cur]=entry.day||0;
+      if(!entry.ends&&(!entry.starts||entry.starts<=month)&&!plan.invoices?.[cur]&&!plan.estimates?.[cur])
+        (plan.estimates||={})[cur]=invoiceValue(plan,entry,month,movements).cents;
     }
+    Object.assign(entry,fields);
+    if(frequency==="once"){
+      if(hit&&!hit.ends&&!confirm("¿Dejar de repetir este gasto después de este mes?"))return;
+      entry.ends=period;
+    }else delete entry.ends;
+    entry.variable=frequency!=="fixed";
+    if(!hit||!entry.variable||entry.starts===period){entry.cents=n;entry.estimateFrom=period;}
   }
-  if(!entry.exactDate)delete plan.dates?.[id];
-  saveDates(plan,entry,now);
+  delete plan.estimatedDays?.[id];delete plan.estimates?.[id];
+  if(fields.exactDate)(plan.dates||={})[id]=fields.exactDate;
+  else delete plan.dates?.[id];
   (plan.invoices||={})[id]=n;
-  const prior=Object.entries(plan.invoices).filter(([k])=>k.endsWith("-"+entry.key)&&k.slice(5,12)<period).sort().at(-1)?.[1]||hit?.cents;
-  const paid=data.get("status")==="paid";
+  const candidate={settings:{...s,monthPlan:plan},movements:movements.slice()};
+  const prior=previousBill(candidate,{month:period,key:entry.key});
+  const paid=data.get("status")==="paid",date=data.get("paidOn")||now;
   if(paid){
-    const match=monthlyPlan(movements,{...s,monthPlan:plan},parseLocalDate(period<month?now:period+"-01")).find(r=>r.id===id)?.possible;
-    if(match){
-      if(!confirm("Hay un gasto similar de "+money(match.amount,s.currency)+". ¿Vincularlo sin descontar de nuevo?"))return;
-      (plan.links||={})[id]=match.id;
-    }else{
-      if(!confirm("¿Registrar hoy el pago de "+fmt(n,s)+"?"))return;
-      const time=new Date().toISOString();
-      movements.unshift({id,type:"expense",description:name,amount:n/100,date:now,category:"Servicios",paymentMethod:"",recurring:{enabled:false},createdAt:time,updatedAt:time});
-    }
+    const match=book(candidate,period).pending.find(r=>r.id===id)?.possible;
+    if(match&&!confirm("Hay un gasto similar de "+money(match.amount,s.currency)+". ¿Vincularlo sin descontar de nuevo?"))return;
+    if(match&&Math.round(match.amount*100)!==n&&!confirm("Se usará el importe de Movimientos en lugar del de la factura. ¿Continuar?"))return;
+    if(!applyPayment(candidate,{period,id,cents:n,date,link:match?.id}))return alert("Revisá el importe, el mes y la fecha de pago.");
+    app.state.movements=candidate.movements;
   }
+  app.ui.bookPeriod=paid?monthOf(candidate.movements.find(m=>m.id===id||m.id===plan.links?.[id])?.date||date):period;
+  app.ui.bookTab=paid?"paid":"pending";
   app.ui.billSeed=null;app.ui.view="month";history.replaceState({view:"month"},"","#month");
   app.updateSettings({monthPlan:plan},(paid?"Pago registrado":"Factura pendiente")+(prior&&prior!==n?" · "+((n/prior-1)*100).toLocaleString("es-AR",{maximumFractionDigits:1,signDisplay:"always"})+"%":""));
   window.scrollTo(0,0);
 }
-export function cardForms(c={},index=-1){
-  const latest=Object.values(c.cycles||{}).sort((a,b)=>b.dueDate.localeCompare(a.dueDate))[0];
+export function cardForms(c={},index=-1,rows=[]){
+  const last=Object.values(c.cycles||{}).sort((a,b)=>b.dueDate.localeCompare(a.dueDate))[0];
+  const latest=last?.settled||rows.some(r=>r.statement&&r.paid&&r.cycle===last)?null:last;
   return `<details class="editor22" ${index===-1&&!c.id?"open":""}><summary>${c.id?"Actualizar fechas o resumen":"Agregar tarjeta"}</summary>
     <form class="form-stack" data-form="card22" data-index="${index}">
       ${picker("card","Tarjeta o resumen")}
@@ -204,6 +251,7 @@ export function cardForms(c={},index=-1){
 }
 export function cardSummary(c,i,rows,s){
   const pending=rows.filter(r=>!r.paid&&r.plan.card===c.id);
+  const paid=rows.filter(r=>r.statement&&r.paid&&r.plan.card===c.id).at(-1);
   const first=pending[0]?.date;
   const current=Object.values(c.cycles||{}).sort((a,b)=>b.closing.localeCompare(a.closing))[0];
   const total=list=>fmt(list.reduce((v,r)=>v+r.cents,0),s);
@@ -211,11 +259,14 @@ export function cardSummary(c,i,rows,s){
   const future=pending.filter(r=>r.date>first&&r.number>1&&!after.includes(r));
   return `<article class="card22"><div class="fd-row"><strong>${esc(cardName(c))}</strong>${icon("wallet")}</div>
     <small>${current?"Cierre · "+short(current.closing)+" / Vence · "+short(current.dueDate):"Cierra el "+c.close+" · Vence el "+c.due}</small>
-    ${first?row((pending[0].statement?"Resumen":"Previsto")+" · "+short(first),total(pending.filter(r=>r.date===first))):"<small>Sin pagos pendientes registrados</small>"}
+    ${first?row((pending[0].applied?"Saldo del resumen":pending[0].statement?"Resumen":"Previsto")+" · "+short(first),total(pending.filter(r=>r.date===first))):"<small>Sin pagos pendientes registrados</small>"}
+    ${pending[0]?.applied?row("Ya abonaste",fmt(pending[0].applied,s)):""}
+    ${paid?row("Resumen pagado · "+short(paid.date),fmt(paid.cycle.total,s)):""}
     ${after.length?row("Compras posteriores al cierre",total(after)):""}
     ${future.length?row("Cuotas posteriores",total(future)):""}
     ${Object.entries(c.cycles||{}).filter(([,v])=>v.settled).map(([k,v])=>`<button data-action="undo-statement" data-period="${esc(k)}" data-index="${i}">Reabrir resumen · ${short(v.dueDate)}</button>`).join("")}
-    ${cardForms(c,i)}
+    ${first?`<button data-action="pay23" data-id="${esc(pending[0].id)}" data-period="${monthOf(first)}">Registrar pago</button>`:""}
+    ${cardForms(c,i,rows)}
     ${!rows.some(r=>r.plan.card===c.id)?`<button data-action="remove-card" data-index="${i}">Quitar tarjeta</button>`:""}</article>`;
 }
 function saveCard(app,form){
@@ -227,7 +278,9 @@ function saveCard(app,form){
   if(!validDate(closing)||!validDate(dueDate)||closing>=dueDate||dueDate>shift(closing,60))return alert("Revisá el cierre y el vencimiento.");
   const key=monthOf(dueDate),cycles={...c.cycles};
   const old=cycles[key],id="resumen-"+c.id+"-"+key;
-  if(old?.settled||app.state.movements.some(m=>m.id===id))return alert("Ese resumen ya está pago. Elegí el próximo período.");
+  const statement=installments(s,app.state.movements).find(r=>r.id===id);
+  if(statement?.applied&&total<statement.applied)return alert("El total es menor que lo que ya registraste como pagado.");
+  if(old?.settled||statement?.paid||app.state.movements.some(m=>m.id===id))return alert("Ese resumen ya está pago. Elegí el próximo período.");
   if(Object.entries(cycles).some(([k,v])=>k!==key&&monthOf(v.closing)===monthOf(closing)))return alert("Ya hay un resumen para ese cierre. Revisá el período.");
   if(total&&!confirm("El total del resumen incluye las compras y cuotas de ese vencimiento. ¿Guardar "+fmt(total,s)+"?"))return;
   if(!total&&old?.total&&!confirm("¿Quitar el total y volver a las cuotas registradas?"))return;
@@ -296,7 +349,7 @@ async function scan(app,panel,file,page=1){
       app.planRead(form);
       const d=app.ui.guide;
       const label=clean(b.name)||"Servicio";
-      const matches=d.items.filter(x=>x.label===label||serviceKey(label)&&serviceKey(x.label)===serviceKey(label));
+      const matches=d.items.filter(x=>matchesService(x,label));
       if(matches.length>1)return alert("Hay varios servicios similares. Elegí cuál actualizar en Mi mes.");
       const item=matches[0]||{type:"expense",key:crypto.randomUUID(),label,variable:true,newItem:true};
       if(!matches.length)d.items.push(item);
@@ -323,14 +376,17 @@ async function scan(app,panel,file,page=1){
       return;
     }
     const entries=app.state.settings.monthPlan?.entries||[];
-    const matched=entries.filter(x=>x.type==="expense"&&b.name&&(x.provider===b.name||x.label===b.name||serviceKey(b.name)&&serviceKey(b.name)===serviceKey(x.label)));
+    const matched=compatibleBills(entries,b.name,monthOf(b.due||todayISO()));
     if(matched.length===1)f.existing.value=matched[0].key;
     else f.existing.value="";
     f.provider.value=clean(b.name);
     f.mode.value=b.due?"exact":"unknown";switchDate(f.mode);f.date.value=b.due;
     f.status.value="pending";
+    if(b.due)form.querySelector("[data-invoice-period]").textContent=month(b.due);
+    paidField(form);
+    if(matched.length===1)f.frequency.value=matched[0].ends?"once":isVariable(matched[0])?"variable":"fixed";
     if(matched.length===1){
-      const prev=matched[0].cents;
+      const prev=previousBill(app.state,{month:monthOf(b.due||todayISO()),key:matched[0].key})||matched[0].cents;
       if(prev&&b.cents)status.textContent=fmt(prev,app.state.settings)+" → "+fmt(b.cents,app.state.settings)+" · "+check;
     }
   }catch(e){
@@ -346,7 +402,16 @@ function switchDate(el){
     const field=f[name+i];field.disabled=field.hidden=el.value!==mode;field.required=!field.hidden;
   }
 }
+function paidField(form){
+  const paid=form.elements.status.value==="paid";
+  form.querySelector("[data-paid-date]").hidden=!paid;
+  form.elements.paidOn.disabled=!paid;
+}
 export function onControlChange(app,el){
+  if(el.name==="date"&&el.form?.dataset.form==="bill22"&&validDate(el.value)){
+    el.form.querySelector("[data-invoice-period]").textContent=month(el.value);
+  }
+  if(el.name==="status"&&el.form?.dataset.form==="bill22"){paidField(el.form);return true;}
   const panel=el.closest?.("[data-read]");
   if(panel&&el.type==="file"){
     const file=el.files[0];el.value="";
@@ -357,9 +422,14 @@ export function onControlChange(app,el){
   if(el.dataset.billSelect!==undefined){
     const f=el.form.elements,e=app.state.settings.monthPlan?.entries.find(x=>x.key===el.value);
     f.provider.value=e?.provider||e?.label||"";
-    if(!f.amount.value&&e?.cents)setAmount(f.amount,e.cents/100);
+    const period=app.ui.billSeed?.due?.slice(0,7)||app.ui.billPeriod||monthOf(todayISO()),plan=app.state.settings.monthPlan;
+    const id=e?planKey(period,e.key):"";
+    setAmount(f.amount,e?invoiceValue(plan,e,period,app.state.movements).cents/100:"");
     f.notify.checked=e?.remind!==false;
-    if(e?.day&&!f.date.value){f.mode.value="approx";switchDate(f.mode);f.day.value=e.day;}
+    f.frequency.value=e&&!e.ends?(isVariable(e)?"variable":"fixed"):app.ui.newMonthly?"variable":"once";
+    f.date.value=plan?.dates?.[id]||app.ui.billSeed?.due||"";
+    f.day.value=(plan?.estimatedDays?.[id]??e?.day)||"";
+    f.mode.value=f.date.value?"exact":f.day.value?"approx":"unknown";switchDate(f.mode);
     return true;
   }
   if(el.name==="due"&&el.form?.dataset.form==="card22"&&el.defaultValue&&el.value.slice(0,7)!==el.defaultValue.slice(0,7)&&Number(amountValue(el.form.elements.total))===Number(el.form.elements.total.defaultValue))setAmount(el.form.elements.total,"");
@@ -380,14 +450,18 @@ export function onControlClick(app,btn){
     const token=scans.get(panel);
     if(token)scan(app,panel,token.file,token.page+(action==="prev22"?-1:1));
   }else if(action==="cal-month"){
-    app.ui.calOffset=Math.min(24,Math.max(-12,(app.ui.calOffset||0)+Number(btn.dataset.step)));app.render();
+    app.ui.calDay="";app.ui.calOffset=Math.min(36,Math.max(-36,(app.ui.calOffset||0)+Number(btn.dataset.step)));app.render();
   }else if(action==="add-bill"||action==="seed-bill"){
     const f=btn.form?.elements;
+    delete app.drafts?.bill;
+    app.ui.billPeriod=btn.dataset.period||monthOf(todayISO());
+    app.ui.newMonthly=btn.dataset.repeat==="yes";
     app.ui.billKey=btn.dataset.key||"";
     app.ui.billSeed=action==="seed-bill"?{name:f.description.value,cents:Math.round(Number(amountValue(f.amount))*100),due:btn.dataset.due}:null;
-    if(app.ui.billSeed){
-      const key=serviceKey(f.description.value),matches=app.state.settings.monthPlan?.entries.filter(r=>key&&key===serviceKey(r.label));
-      if(matches?.length===1)app.ui.billKey=matches[0].key;
+    if(btn.dataset.day)app.ui.billSeed={due:btn.dataset.day};
+    if(app.ui.billSeed?.name){
+      const matches=compatibleBills(app.state.settings.monthPlan?.entries||[],f.description.value,monthOf(btn.dataset.due||todayISO()));
+      if(matches.length===1)app.ui.billKey=matches[0].key;
     }
     app.navigate("bill");
   }else if(action==="back22"){
@@ -428,7 +502,7 @@ export function onControlClick(app,btn){
   return true;
 }
 export function onControlSubmit(app,form){
-  if(form.dataset.form==="bill22")saveBill(app,form);
+  if(form.dataset.form==="bill22"){if(form.isConnected!==false)saveBill(app,form);}
   else if(form.dataset.form==="card22")saveCard(app,form);
   else if(form.dataset.form==="expense"&&form.elements.creditCard&&!form.querySelector(".credit22").disabled){
     const f=form.elements;
@@ -456,7 +530,7 @@ export function syncNotices(app){
   if(!worker||!user||localStorage.getItem("fd-device")!==user)return;
   const today=todayISO(),s=app.state.settings;
   const notices={};
-  const safeName=name=>String(name).match(/\b(edenor|edesur|telecentro|metrogas|aysa|internet|gas|luz|alquiler|expensas|agua|monotributo|celular|seguro|gimnasio|prepaga|electricidad)\b/i)?.[0]||"un servicio";
+  const safeName=name=>String(name).match(/\b(edenor|edesur|telecentro|metrogas|naturgy|aysa|internet|gas|luz|alquiler|expensas|agua|monotributo|celular|seguro|gimnasio|prepaga|electricidad)\b/i)?.[0]||"un servicio";
   for(const e of events(app.state,today,3)){
     if(!e.remind||!["card","bill"].includes(e.kind))continue;
     const subject=e.kind==="card"?"tu tarjeta":safeName(e.label);
@@ -497,6 +571,7 @@ export function restoreDraft(app){
       if(input.type==="checkbox")input.checked=checked;
       if(input.dataset.datemode!==undefined)switchDate(input);
     }
+    if(f.dataset.form==="bill22")paidField(f);
     if(f.elements.cash?.value)app.quickPurchase(f);
   }
 }

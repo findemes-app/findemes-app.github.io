@@ -1,8 +1,8 @@
 import {money} from "./calculations.js?v=21";
 import {todayISO,formatDate} from "./dateUtils.js?v=15";
-import {profileNames,savingsFor,receivables,sameService,centsOf} from "./finance.js?v=22";
+import {profileNames,savingsFor,receivables,sameService,centsOf} from "./finance.js?v=23";
 import {amountValue} from "./amounts.js?v=1";
-import {monthlyPlan} from "./prediction.js?v=22";
+import {monthlyPlan} from "./prediction.js?v=23";
 
 const esc=x=>String(x||"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 const amountInput=(value="",hint="Importe")=>`<input type="number" name="amount" inputmode="decimal" min="0.01" max="99999999999" step="0.01" required placeholder="${hint}" value="${value||""}" aria-label="${hint}">`;

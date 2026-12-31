@@ -6,7 +6,7 @@ export const profileNames = {salary:"Sueldo", independent:"Monotributista o inde
 export const normalizeLabel = v => String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().toLowerCase().replace(/\s+/g," ");
 const providers = [
   ["luz", /\b(luz|energia electrica|electricidad|edesur|edenor|edelap|epec|edea|edemsa|edesa|edelsur)\b/],
-  ["gas", /\b(gas|metrogas|naturgy|camuzzi|ecogas|gasnor|litoral gas)\b|^gas$/],
+  ["gas", /\b(gas|metrogas|naturgy|camuzzi|ecogas|gasnor|litoral gas)\b/],
   ["agua", /\b(aysa|aguas argentinas|aguas cordobesas|absa)\b|^agua$/],
   ["internet", /\b(internet|fibertel|telecentro|personal flow|iplan|movistar fibra)\b/],
   ["celular", /\b(celular|telefonia movil)\b/],
@@ -18,14 +18,20 @@ export function serviceKey(name){
   return providers.find(([,re])=>re.test(label))?.[0] || "";
 }
 export const isVariable = entry => entry.variable ?? ["luz","gas","agua","internet","celular"].includes(serviceKey(entry.label));
+export function matchesService(row,name){
+  const text=normalizeLabel(name);
+  if(!text)return false;
+  const key=serviceKey(text);
+  return [row.label,row.provider].some(t=>t&&(normalizeLabel(t)===text||key&&serviceKey(t)===key));
+}
 export function sameService(row,m){
-  const key=serviceKey(row.label);
-  return !!key && [m.description,m.category].some(t=>serviceKey(t)===key);
+  return matchesService(row,m.description)||serviceKey(m.category)&&matchesService(row,m.category);
 }
 export function invoiceValue(plan,entry,month,movements){
   const id="plan-"+month+"-"+entry.key;
   const actual=plan.invoices?.[id];
   if(Number.isSafeInteger(actual)&&actual>0)return {cents:actual,invoiced:true};
+  if(plan.estimates?.[id]!==undefined)return {cents:plan.estimates[id]};
   if(!isVariable(entry))return {cents:entry.cents};
   // Use a prior confirmed invoice, never a future charge or a mere suggestion.
   let last=entry.estimateFrom||"", cents=entry.cents;
