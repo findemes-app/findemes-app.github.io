@@ -76,7 +76,13 @@ export function dueForPurchase(date,c){
 }
 export const cardName=c=>c?c.name+(c.last4?" · "+c.last4:""):"Tarjeta";
 export function matchStatements(rows,settings,movements){
-  const paid=new Set(movements.map(m=>m.id));
+  const debits=new Map(movements.filter(m=>m.type==="expense").map(m=>[m.id,cents(m)]));
+  const credited=new Set();
+  // A partial payment is a real debit. Only its identifier is stored in the cycle.
+  for(const row of rows){
+    const actual=debits.get(row.id);
+    row.applied=actual??(row.paid?row.cents:0);
+  }
   for(const c of settings.cards||[]){
     for(const [month,cycle] of Object.entries(c.cycles||{})){
       const group=rows.filter(r=>r.plan.card===c.id&&monthOf(r.date)===month);
@@ -84,10 +90,15 @@ export function matchStatements(rows,settings,movements){
       if(!Number.isSafeInteger(cycle.total)||cycle.total<=0)continue;
       // A statement replaces the sum of its lines, even when the bank applied a credit.
       const id="resumen-"+c.id+"-"+month;
-      const remainder=Math.max(0,cycle.total-sum(group.filter(r=>r.paid),r=>r.cents));
+      const ids=[id,...(settings.cardPayments?.[id]||[])].filter(k=>{
+        if(!debits.has(k)||credited.has(k))return false;
+        credited.add(k);return true;
+      });
+      const applied=sum(group,r=>r.applied)+sum(ids,k=>debits.get(k));
+      const remainder=Math.max(0,cycle.total-applied);
       for(const r of group)if(!r.paid){r.covered=true;r.paid=true;}
       rows.push({id,statement:true,cycle,plan:{card:c.id,label:cardName(c),count:1,settled:[]},
-        cents:remainder,date:cycle.dueDate,number:1,paid:!remainder||paid.has(id)||!!cycle.settled});
+        cents:remainder,date:cycle.dueDate,number:1,applied,payments:ids,paid:!remainder||!!cycle.settled});
     }
   }
   return rows.sort((a,b)=>a.date.localeCompare(b.date));
