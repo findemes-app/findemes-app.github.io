@@ -1,4 +1,5 @@
-import {parseReceipt} from "./receiptParser.js?v=1";
+import {documentFields} from "./receiptParser.js?v=22";
+import {parseReceipt} from "./receiptParser.js?v=22";
 
 // Sólo se solicitan estos recursos públicos e inmutables. Nunca se envía un archivo o su texto.
 // Tesseract.js Core y PDF.js (Apache 2.0), @tesseract.js-data/spa (MIT).
@@ -234,7 +235,7 @@ async function pdfPage(file,page,signal){
   }
 }
 
-export async function readReceipt(file,{signal,report,today,currency,page=1,turn=0}){
+export async function readReceipt(file,{signal,report,today,currency,page=1,turn=0,mode=""}){
   if(!file.size||file.size>20*1024*1024)throw new ReadError("Elegí una foto o PDF de hasta 20 MB.");
   const start=new Uint8Array(await file.slice(0,16).arrayBuffer());
   const pdf=new TextDecoder().decode(start).startsWith("%PDF-");
@@ -249,23 +250,29 @@ export async function readReceipt(file,{signal,report,today,currency,page=1,turn
       ({c,text,pages}=await pdfPage(file,page,signal));
     }else c=await imageCanvas(file,turn,signal);
     active(signal);
-    const thumb=preview(c);
+    const thumb=mode?"":preview(c);
+    if(mode){
+      const source=text.trim().length>=24?text:await ocr(c,signal,report);
+      return {fields:documentFields(source,mode,today,currency),pages};
+    }
     let result=text.trim()?parseReceipt(text,today,currency):null;
     if(!result){
-      result=parseReceipt(await ocr(c,signal,report),today,currency);
+      text=await ocr(c,signal,report);result=parseReceipt(text,today,currency);
     }else if(!result.cents&&!result.options.length&&!result.blocked&&!result.foreign){
       // Un PDF puede tener un encabezado de texto y un ticket como imagen.
       // Conservar la revisión manual cuando las dos capas no concuerdan.
       try{
-        const read=parseReceipt(await ocr(c,signal,report),today,currency);
+        const layer=await ocr(c,signal,report);const read=parseReceipt(layer,today,currency);
         if(read.cents||read.options.length){
           if(read.cents&&text.trim().length>=60){
             read.options=[read.cents];read.cents=null;read.reason="¿Este es el monto que pagaste?";
           }
-          result=read;
+          result=read;text=layer;
         }
       }catch{active(signal);}
     }
-    return {result,thumb,pdf,pages};
+    const fields=documentFields(text,"expense",today,currency);
+    if(fields.transfer&&fields.name)result.description=fields.name;
+    return {result,thumb,pdf,pages,fields};
   }finally{dispose(c);}
 }
