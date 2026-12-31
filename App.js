@@ -1,16 +1,16 @@
 import * as notebook from "./notebook.js?v=23";
 import {applyPayment,detachPayment,book,compatibleBills} from "./payments.js?v=23";
-import * as ui22 from "./control.js?v=23";
+import * as ui22 from "./control.js?v=24";
 import {savingsFor, profileOf, isVariable, serviceKey, invoiceValue, centsOf, matchesService} from "./finance.js?v=23";
 import {profiles, collections, collect, registerGoal, invoiceFor, suggestBill} from "./planTools.js?v=23";
 import { setupReceipt } from "./receipt.js?v=22";
 import { amountValue, setupAmounts, setAmount } from "./amounts.js?v=1";
-import * as payCalendar from "./prediction.js?v=23";
-import { Dashboard, smallPurchases } from "./Dashboard.js?v=23";
+import * as payCalendar from "./prediction.js?v=24";
+import { Dashboard, smallPurchases } from "./Dashboard.js?v=24";
 import * as expenseUI from "./AddExpenseModal.js?v=23";
 import { AddIncomeModal } from "./AddIncomeModal.js?v=23";
 import * as historyUI from "./MovementsList.js?v=15";
-import { BudgetPanel } from "./BudgetPanel.js?v=23";
+import * as overview24 from "./overview.js?v=24";
 import { PredictionPanel } from "./PredictionPanel.js?v=23";
 import { SettingsPanel } from "./SettingsPanel.js?v=15";
 import { CalculatorModal, getCalculatorResult } from "./CalculatorModal.js?v=22";
@@ -19,7 +19,7 @@ import { AuthPanel } from "./AuthPanel.js?v=15";
 import { IndependentModePanel } from "./IndependentModePanel.js?v=21";
 import { icon } from "./icons.js?v=15";
 import { getDashboardMetrics, money } from "./calculations.js?v=21";
-import { getPrediction, comparePurchase, installments, firstDue } from "./prediction.js?v=23";
+import { getPrediction, comparePurchase, installments, firstDue } from "./prediction.js?v=24";
 import { parseLocalDate, formatDate, todayISO } from "./dateUtils.js?v=15";
 import { exportCSV, exportJSON, loadState, normalizeState, resetState, saveState } from "./storage.js?v=15";
 import { normalizeIndependentMode } from "./independentMode.js?v=21";
@@ -87,7 +87,7 @@ export class App {
     let currentMonth=todayISO();
     const roll=()=>{
       const next=todayISO();
-      if(next!==currentMonth && !this.ui.modal && !this.ui.guide && ["dashboard","month","calendar","services","analysis"].includes(this.ui.view)){
+      if(next!==currentMonth && !this.ui.modal && !this.ui.guide && ["dashboard","month","calendar","services","analysis","overview","budget"].includes(this.ui.view)){
         if(next.slice(0,7)!==currentMonth.slice(0,7)){this.ui.bookPeriod=null;this.ui.calDay="";}
         currentMonth=next; this.trackPlan(); this.render();
       }
@@ -101,13 +101,16 @@ export class App {
     window.setInterval(()=>this.retryPending(),60000);
     const token=loadCloudSession();
     if(token) this.restoreCloudSession(token);
-    document.title="Fin de Mes 2.3";
+    document.title="Fin de Mes 2.4";
     this.render();
     this.root.addEventListener("click", (event) => this.handleClick(event));
     this.root.addEventListener("toggle",event=>{
       if(event.target.id==="financing") event.target.querySelector("fieldset").disabled=!event.target.open;
     },true);
     this.root.addEventListener("keydown",event=>{
+      if(event.key==="Escape"&&["detail24","review24"].includes(this.ui.modal)){
+        event.preventDefault();this.closeDetail();return;
+      }
       if(event.target.name==="quick"&&event.key==="Enter"&&!event.isComposing){
         event.preventDefault();
         event.target.blur();
@@ -121,7 +124,7 @@ export class App {
 
   viewFromHash() {
     const view = window.location.hash.replace("#", "");
-    return ["analysis","services","calendar","bill","month","collections","salary","week","directory", "radar", "simulate", "cards", "dashboard", "movements", "budget", "prediction", "history", "settings"].includes(view) ? view : "dashboard";
+    return ["overview","analysis","services","calendar","bill","month","collections","salary","week","directory", "radar", "simulate", "cards", "dashboard", "movements", "budget", "prediction", "history", "settings"].includes(view) ? view : "dashboard";
   }
 
   applyHistoryState() {
@@ -142,6 +145,7 @@ export class App {
     ui22.saveDraft(this);
     const from=this.ui.view;
     this.ui.view = view;
+    if(["overview","budget"].includes(view))this.ui.overviewTab="current";
     if(view==="calendar"){this.ui.calOffset=0;this.ui.calDay="";}
     if(view==="month"){this.ui.bookTab="pending";this.ui.bookPeriod=null;}
     window.scrollTo(0,0);
@@ -219,6 +223,11 @@ export class App {
       </main>
     `;
     setupAmounts(this.root);
+    ui22.billStatus(this.root.querySelector("[data-form=bill22]"));
+    if(this.root.querySelector(".shade24")){
+      this.root.querySelectorAll(".topbar,.content,.bottom-nav").forEach(el=>el.setAttribute("inert",""));
+      this.root.querySelector(".shade24 [data-action=close-modal]")?.focus({preventScroll:true});
+    }
     this.stopReceipt=setupReceipt(this.root,this.state);
     this.root.querySelectorAll(".service22 input").forEach(input=>input.addEventListener("invalid",()=>{input.closest("details").open=true;}));
     if(!this.ui.showAuth)ui22.syncNotices(this);
@@ -1139,7 +1148,10 @@ export class App {
       if(form.elements.payday){ d.income=Math.round(Number(data.get("income"))*100); d.lastBusinessDay=data.has("lastBusinessDay"); d.day=Number(form.elements.payday.value)||31; }
     }
     if(d.step===2) d.items.forEach((e,i)=>{e.variable=data.get("variable"+i)?data.get("variable"+i)==="variable":!!e.variable;
-      if(e.newItem)e.paidBefore=data.has("prior"+i);
+      if(e.newItem){
+        e.paidBefore=data.get("prior"+i)==="paid";
+        e.startNext=data.get("prior"+i)==="next";
+      }
       const before=e.cents;
       e.cents=Math.round(Number(data.get("sum"+i))*100);if(e.cents!==before)e.estimateFrom=todayISO().slice(0,7);
       ui22.readDates(e,data,i);});
@@ -1149,10 +1161,15 @@ export class App {
   planNext(form){
     this.planRead(form);
     const d=this.ui.guide;
+    if(d.step===2&&d.items.some(i=>i.startNext&&i.exactDate&&i.exactDate.slice(0,7)!==todayISO().slice(0,7)))
+      return alert("Para empezar el mes que viene, usá el día habitual o elegí una factura de este mes.");
     if(d.step<3){d.step++;window.scrollTo(0,0);this.render();return;}
     this.trackPlan();
     const {settings}=this.state;
-    const expenses=d.items.filter(i=>i.cents>0||i.variable).map(({paidBefore,newItem,...entry})=>entry);
+    const expenses=d.items.filter(i=>i.cents>0||i.variable).map(({paidBefore,newItem,startNext,...entry})=>{
+      if(newItem&&startNext)ui22.startNextMonth(entry,todayISO());
+      return entry;
+    });
     if(expenses.some(e=>e.exactDate&&e.exactDate.slice(0,7)<todayISO().slice(0,7)))return alert("Revisá la fecha de vencimiento. Para meses anteriores usá Mi mes.");
     const entries=d.income?[{key:"income",type:"income",label:"Sueldo",day:d.day,lastBusinessDay:d.lastBusinessDay,cents:d.income},...expenses]:[...expenses];
     const fixed=expenses.reduce((v,e)=>v+e.cents,0);
@@ -1172,6 +1189,7 @@ export class App {
         const id="plan-"+monthPlan.trackedMonth+"-"+e.key;
         if(!this.state.movements.some(m=>m.id===id||m.id===links[id]))monthPlan.invoices[id]=e.cents;
       }
+      if(!original&&!e.starts)e.starts=monthPlan.trackedMonth;
       if(!e.exactDate)delete monthPlan.dates?.["plan-"+monthPlan.trackedMonth+"-"+e.key];
       ui22.saveDates(monthPlan,e,todayISO());
     }
@@ -1360,7 +1378,7 @@ export class App {
     if (this.ui.view === "simulate") return this.purchasePanel();
     if (this.ui.view === "cards") return this.cardsPanel();
     if (this.ui.view === "movements") return historyUI.MovementsList({ state: viewState });
-    if (this.ui.view === "budget") return BudgetPanel({ state: {...viewState,margin:this.margin()} });
+    if(["overview","budget"].includes(this.ui.view))return overview24.overview(viewState,this.ui.overviewTab,this.ui.view==="budget");
     if (this.ui.view === "prediction") return PredictionPanel({ state: {...viewState,margin:this.margin()} });
     if (this.ui.view === "history") return MonthlyHistoryPanel({ state: viewState });
     if (this.ui.view === "settings") return `<div class="fd-profile">
@@ -1407,6 +1425,7 @@ export class App {
   }
 
   renderModal() {
+    if(["detail24","review24"].includes(this.ui.modal))return overview24.detail(this.state,this.margin(),this.ui.modal==="review24");
     if(this.ui.modal==="payment")return notebook.paymentModal(this);
     const movement = this.state.movements.find((item) => item.id === this.ui.editingId);
     if (this.ui.modal === "expense") return expenseUI.AddExpenseModal({ settings: this.state.settings, movement });
@@ -1456,7 +1475,13 @@ export class App {
     `;
   }
 
+  closeDetail(){
+    if(["review24","detail24"].includes(history.state?.modal))history.back();
+    else this.openModal(null);
+  }
+
   handleClick(event) {
+    if(event.target.classList?.contains("shade24"))return this.closeDetail();
     const button = event.target.closest("button, [data-action], [data-nav], [data-filter-period]");
     if (!button) return;
 
@@ -1475,6 +1500,8 @@ export class App {
 
     const action = button.dataset.action;
     if (!action) return;
+    if(action==="close-modal"&&["detail24","review24"].includes(this.ui.modal))return this.closeDetail();
+    if(overview24.click(this,button))return;
     if(notebook.click(this,button))return;
     if(ui22.onControlClick(this,button))return;
     if(action==="omit-collection"||action==="link-collection")return collect(this,button.form,action);
@@ -1499,7 +1526,7 @@ export class App {
       "salary-paid":()=>this.salaryPaid(),
       "salary-later":()=>{this.ui.checkSalary=false;this.render();},
       "view-month":()=>this.navigate("month"),
-      "see-margin":()=>{this.navigate("analysis");const d=this.root.querySelector("#payday");if(d){d.querySelector("details").open=true;d.scrollIntoView({block:"center"});}},
+      "see-margin":()=>this.openModal("detail24"),
       "fixed-open":()=>this.showPlan(),
       "payday-dismiss":()=>{this.ui.paydayNotice=false;this.updateSettings({paydayReviewed:true},"Listo");},
       "payday-edit":()=>{this.ui.paydayNotice=true;this.render();window.scrollTo(0,0);},
@@ -1576,6 +1603,7 @@ export class App {
     event.preventDefault();
     const form = event.target;
     const type = form.dataset.form;
+    if(type==="limit24")return overview24.saveLimit(this,form);
     if(["payment23","link23"].includes(type))return notebook.submit(this,form);
     if(ui22.onControlSubmit(this,form))return;
     if(type==="payday-update")return this.savePayday(form);
@@ -1609,7 +1637,10 @@ export class App {
   }
 
   handleChange(event) {
-    if(ui22.onControlChange(this,event.target))return;
+    if(event.target.matches("[data-limit24]"))return overview24.chooseLimit(this.state,event.target);
+    const handled=ui22.onControlChange(this,event.target);
+    if(event.target.form?.dataset.form==="bill22")ui22.billStatus(event.target.form);
+    if(handled)return;
     if(event.target.matches("[data-variable]")){
       const el=event.target;
       const invalid=[...el.form.querySelectorAll("[data-money]")].find(field=>field.value&&!field.validity.valid);
