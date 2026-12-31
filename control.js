@@ -1,0 +1,502 @@
+import {todayISO,toISODate,parseLocalDate,formatDate} from "./dateUtils.js?v=15";
+import {eventList,cardName,monthOf,dateIn,validDate,shift,protectionLog} from "./agenda.js?v=22";
+import {profileOf,serviceKey,receivables,savingsFor} from "./finance.js?v=22";
+import {monthlyPlan,recurringLedger,installments,firstDue} from "./prediction.js?v=22";
+import {setAmount,amountValue} from "./amounts.js?v=1";
+import {money} from "./calculations.js?v=21";
+import {icon} from "./icons.js?v=15";
+const esc=v=>String(v??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
+const clean=v=>String(v||"").replace(/[<>&"']/g,"").trim();
+const fmt=(c,s)=>money(c/100,s.currency);
+const short=d=>parseLocalDate(d).toLocaleDateString("es-AR",{day:"numeric",month:"short"});
+const month=d=>parseLocalDate(d).toLocaleDateString("es-AR",{month:"long",year:"numeric"});
+const amount=(name,value,placeholder="Importe")=>`<input name="${name}" type="number" step="0.01" min="0.01" max="99999999999" inputmode="decimal" placeholder="${placeholder}" value="${value?value/100:""}">`;
+const events=(state,start=todayISO(),n=2)=>eventList(state,start,n,{receivables,monthlyPlan,recurringLedger,installments});
+const row=(name,v)=>`<div class="fd-row"><span>${esc(name)}</span><b>${esc(v)}</b></div>`;
+export function breakdown(state,f){
+  const income=state.movements.filter(m=>m.type==="income"&&m.date<=todayISO()).reduce((n,m)=>n+Math.round(m.amount*100),0)/100;
+  const cash=v=>money(v,state.settings.currency);
+  const expenses=income-f.recorded;
+  const fixed=Math.max(0,f.recorded-f.reserve-f.free);
+  return `<details class="fd-break"><summary>Ver detalle</summary>
+    ${row("Ingresos registrados",cash(income))}
+    ${expenses?row("Gastos registrados","− "+cash(expenses)):""}
+    ${row("Saldo registrado",cash(f.recorded))}
+    ${f.reserve?row("Ahorro reservado","− "+cash(f.reserve)):""}
+    ${fixed?row("Pagos previstos","− "+cash(fixed)):""}
+    ${(f.items||[]).map(v=>`<small>${esc(v.label)} · ${cash(v.amount)}</small>`).join("")}
+    ${f.free<0&&f.reserve>0?row("Parte de la reserva comprometida",cash(Math.min(-f.free,f.reserve))):""}
+    ${f.pending||f.review?'<button data-action="fixed-open">Hay pagos por revisar →</button>':row(f.free+f.reserve<0?"Faltante":"Disponible",cash(f.free+f.reserve<0?-(f.free+f.reserve):Math.max(0,f.free)))}
+    <button data-nav="month">Abrir Mi mes ›</button></details>`;
+}
+export function savingsBox(state,f,full=false){
+  const {settings:s}=state,a=f.protected,g=f.savings;
+  if(!a.full&&!g.rate&&!a.older&&!a.history.length)return "";
+  const cash=n=>fmt(n,s);
+  const balance=`<div class="fd-row"><b>Mis ahorros</b><small>Meta · ${g.rate}%</small></div>
+    <div class="fd-row"><strong>${cash(a.remaining)}</strong><b>${a.percent}%</b></div>
+    <progress max="100" value="${a.percent}" aria-label="Reserva disponible"></progress>
+    <small>${!a.full?"Se activa cuando cobrás":a.used?"Usaste "+cash(a.used)+" de la reserva":a.risk?"Tus próximos pagos comprometen "+cash(a.risk):"Reserva protegida del mes"}</small>`;
+  if(!full)return `<button data-nav="month" class="reserve22 ${a.used||a.risk?"warn22":""}">${balance}</button>`;
+  return `<section class="fd-box reserve22 ${a.used||a.risk?"warn22":""}">${balance}
+    <details><summary>Objetivo e historial</summary>
+    ${row("Objetivo",cash(g.target))}${row("Reserva anterior disponible",cash(a.older))}
+    ${row("Protegido en total",cash(a.older+a.remaining))}
+    ${g.transferred?row("Ya separado en Movimientos",cash(g.transferred)):""}
+    ${a.history.map(r=>row("Al cierre · "+short(shift(r.until,-1)),cash(r.kept))).join("")}
+    <button data-action="plan-start" class="ghost-btn">Cambiar objetivo</button></details></section>`;
+}
+const symbols={close:"wallet",card:"wallet",income:"arrowDown",bill:"repeat"};
+function eventRow(e,s){
+  const caption={close:"Cierre",card:"Vencimiento",income:"Cobro",bill:"Vence"}[e.kind];
+  const nav=["card","close"].includes(e.kind)?'data-nav="cards"':e.kind==="income"&&profileOf(s)!=="salary"?'data-nav="collections"':'data-action="fixed-open"';
+  return `<button class="event22" ${nav}>${icon(symbols[e.kind])}<span><b>${esc(e.label)}</b><small>${caption} · ${short(e.date)}${e.estimated?" · estimado":""}</small></span><b>${e.amount?fmt(e.amount,s):"›"}</b></button>`;
+}
+export function upcoming(state){
+  const items=events(state).filter(e=>["card","bill"].includes(e.kind)).slice(0,2);
+  if(!items.length)return "";
+  return `<section class="fd-box dates22"><div class="fd-row"><h2>Próximos pagos</h2><button data-nav="calendar">Ver todos ›</button></div>${items.map(e=>eventRow(e,state.settings)).join("")}</section>`;
+}
+export function agenda(state,offset){
+  const today=todayISO(),start=dateIn(today,offset,1),stop=dateIn(start,1,1);
+  const items=events(state,start,1);
+  const label=month(start);
+  const first=(parseLocalDate(start).getDay()+6)%7;
+  const days=Number(shift(stop,-1).slice(-2));
+  return `<div class="page-head"><h1>Calendario</h1><button data-nav="month" class="ghost-btn">Mi mes</button></div>
+    <section class="fd-box dates22"><div class="fd-row"><button aria-label="Mes anterior" data-action="cal-month" data-step="-1">‹</button><b>${label}</b><button aria-label="Mes siguiente" data-action="cal-month" data-step="1">›</button></div>
+    <div class="grid22">${[..."LMMJVSD"].map(d=>"<small>"+d+"</small>").join("")}
+    ${Array.from({length:first+days},(_,i)=>{
+      if(i<first)return "<span></span>";
+      const day=i-first+1,d=dateIn(start,0,day),kinds=new Set(items.filter(e=>e.date===d).map(e=>e.kind));
+      return `<span class="${today===d?"now22":""}">${day}<i>${[...kinds].map(k=>`<em class="${k}"></em>`).join("")}</i></span>`;
+    }).join("")}</div>
+    ${items.map(e=>eventRow(e,state.settings)).join("")||"<p>Sin fechas agendadas.</p>"}
+    <button data-action="add-bill" class="ghost-btn">+ Agregar factura</button></section>`;
+}
+
+export const picker=(mode,label)=>`<div class="scan22" data-read="${mode}">
+  <b>${label}</b><div><button type="button" data-action="pick22">Foto</button><button type="button" data-action="pick22">Imagen</button><button type="button" data-action="pick22">PDF</button></div>
+  <input hidden type="file" accept="image/*" capture="environment"><input hidden type="file" accept="image/*,.heic,.heif"><input hidden type="file" accept="application/pdf,.pdf">
+  <small role="status"></small><div data-pages22 hidden><button type="button" data-action="prev22">Anterior</button><button type="button" data-action="next22">Siguiente</button></div></div>`;
+
+export function guideServices(d,tags,field,fmt){
+  return `<h2>Tus gastos del mes</h2>${picker("guide","Importá una factura")}
+  <div class="chip-row tags22">${tags.map(label=>`<button type="button" class="chip" aria-pressed="${d.items.some(x=>x.label===label)}" data-action="plan-item" data-label="${label}">${label}</button>`).join("")}</div>
+  ${d.items.map((item,i)=>`<details class="service22" ${d.edit===i?"open":""}><summary>
+    <span>${esc(item.provider||item.label)}<small>${item.exactDate?short(item.exactDate):item.day?"Día "+item.day+" · estimado":"Sin fecha"}</small></span>
+    <b>${item.cents?fmt(item.cents):"Completar"} ›</b></summary>
+    <div class="form-stack">
+      <label>Proveedor<input name="provider${i}" maxlength="38" value="${esc(item.provider)}" placeholder="${esc(item.label)}"></label>
+      <div class="fd-bill-inputs">${field("sum"+i,item.cents).replace('min="0"',item.variable?'min="0"':'required min="0.01"').replace('placeholder="Importe"',item.variable?'placeholder="Estimado"':'placeholder="Importe"')}
+      <select name="variable${i}" data-variable="${i}" aria-label="Importe"><option value="fixed">Fijo</option><option value="variable" ${item.variable?"selected":""}>Variable</option></select></div>
+      ${dateChoice(item,i)}
+      ${item.newItem?`<label class="switch"><input type="checkbox" name="prior${i}" ${item.paidBefore?"checked":""}>Ya lo pagué este mes</label>`:""}
+      <button type="button" data-action="plan-item" data-label="${esc(item.label)}" class="ghost-btn">Quitar gasto</button>
+    </div></details>`).join("")}`;
+}
+function dateChoice(e,i=""){
+  const mode=e.exactDate?"exact":e.day?"approx":"unknown";
+  return `<label>Vencimiento<select name="mode${i}" data-datemode="${i}"><option value="unknown">Todavía no lo sé</option>
+    <option value="approx" ${mode==="approx"?"selected":""}>Día habitual</option><option value="exact" ${mode==="exact"?"selected":""}>Fecha exacta</option></select></label>
+    <input name="day${i}" type="number" min="1" max="31" inputmode="numeric" placeholder="Día de cada mes" value="${e.day||""}" ${mode==="approx"?"required":"hidden disabled"}>
+    <input name="date${i}" type="date" aria-label="Fecha de vencimiento" value="${esc(e.exactDate)}" ${mode==="exact"?"required":"hidden disabled"}>
+    <label class="switch"><input type="checkbox" name="notify${i}" ${e.remind===false?"":"checked"}>Avisarme un día antes</label>`;
+}
+export function readDates(e,data,i=""){
+  e.exactDate=data.get("date"+i)||"";
+  e.day=Number(e.exactDate.slice(-2)||data.get("day"+i));
+  e.remind=data.has("notify"+i);
+  e.provider=clean(data.get("provider"+i));
+  delete e.timing;
+}
+export function saveDates(plan,entry,now){
+  const month=entry.exactDate?.slice(0,7)||monthOf(now);
+  const key="plan-"+month+"-"+entry.key;
+  if(entry.exactDate){
+    (plan.dates||={})[key]=entry.exactDate;
+    if(entry.cents)(plan.invoices||={})[key]=entry.cents;
+  }
+  return key;
+}
+
+export function billView(app){
+  const {settings:s}=app.state;
+  const plan=s.monthPlan?.currency===s.currency?s.monthPlan:null;
+  const bills=plan?.entries.filter(r=>r.type==="expense")||[];
+  const e=bills.find(r=>r.key===app.ui.billKey);
+  const key=e?"plan-"+monthOf(todayISO())+"-"+e.key:"";
+  const b=app.ui.billSeed||{};
+  return `<div class="page-head"><h1>${e?esc(e.label):"Agregar factura"}</h1></div>
+    <section class="fd-box"><form data-form="bill22" class="form-stack">
+    ${picker("bill","Factura de servicio")}
+    <label>Servicio<select name="existing" data-bill-select><option value="">Nuevo servicio</option>${bills.map(r=>`<option value="${esc(r.key)}" ${e===r?"selected":""}>${esc(r.provider||r.label)}</option>`).join("")}</select></label>
+    <label>Proveedor o concepto<input required name="provider" maxlength="38" placeholder="Ej. Edenor" value="${esc(b.name||e?.provider||e?.label)}"></label>
+    <label>Importe de la factura${amount("amount",b.cents||plan?.invoices?.[key]||e?.cents)}</label>
+    ${dateChoice({...e,exactDate:b.due||plan?.dates?.[key]})}
+    <label class="switch"><input type="checkbox" name="repeat" checked>Recordar cada mes</label>
+    <label>Estado<select name="status"><option value="pending">Pendiente de pago</option><option value="paid">Ya la pagué</option></select></label>
+    <button type="submit" class="primary-btn">Guardar factura</button>
+    </form></section>`;
+}
+function saveBill(app,form){
+  const data=new FormData(form),{settings:s,movements}=app.state,now=todayISO(),month=monthOf(now);
+  const n=Math.round(Number(data.get("amount"))*100),name=clean(data.get("provider"));
+  if(!name||!Number.isSafeInteger(n)||n<=0)return alert("Revisá el importe y el proveedor.");
+  if(s.monthPlan&&s.monthPlan.currency!==s.currency)return alert("Volvé a la moneda de tu plan para editarlo.");
+  const plan=structuredClone(s.monthPlan||{currency:s.currency,entries:[],trackedMonth:month,links:{},rate:0});
+  const hit=plan.entries.find(e=>e.type==="expense"&&e.key===data.get("existing"));
+  const entry=hit||{type:"expense",key:crypto.randomUUID(),label:name,variable:true};
+  if(!hit&&plan.entries.some(r=>r.type==="expense"&&[r.label,r.provider].some(x=>x?.toLowerCase()===name.toLowerCase())))return alert("Ese servicio ya existe. Elegilo en la lista.");
+  readDates(entry,data);
+  const period=monthOf(entry.exactDate||now);
+  if(period<month&&!hit)return alert("Para una factura anterior, registrá el pago en Movimientos o elegí el servicio pendiente.");
+  if(!hit){
+    entry.starts=period;entry.cents=n;entry.estimateFrom=period;plan.entries.push(entry);
+  }
+  const id="plan-"+period+"-"+entry.key;
+  const overdue=plan.arrears?.find(r=>r.id===id);
+  if(period<month&&!overdue)return alert("No hay una factura pendiente en ese mes.");
+  if(hit&&period>month&&hit.starts&&hit.starts>period)hit.starts=period;
+  if(!data.has("repeat"))entry.ends=period;else delete entry.ends;
+  if(plan.ignored?.[id]||plan.links?.[id]||movements.some(m=>m.id===id))return alert("Ese mes ya está resuelto. Revisá Mi mes.");
+  if(plan.invoices?.[id]&&!confirm("Ya hay una factura de ese mes. ¿Actualizarla?"))return;
+  if(overdue)Object.assign(overdue,{cents:n,invoiced:true,date:entry.exactDate,exact:true});
+  if(hit&&period!==month&&entry.exactDate&&period>month){
+    const cur="plan-"+month+"-"+entry.key;
+    if(!plan.ignored?.[cur]&&!plan.links?.[cur]&&!movements.some(m=>m.id===cur)&&(!entry.starts||entry.starts<=month)&&
+      confirm("¿Este vencimiento reemplaza el previsto de este mes? Si cancelás se conservan los dos.")){
+      (plan.ignored||={})[cur]=true;
+    }
+  }
+  if(!entry.exactDate)delete plan.dates?.[id];
+  saveDates(plan,entry,now);
+  (plan.invoices||={})[id]=n;
+  const prior=Object.entries(plan.invoices).filter(([k])=>k.endsWith("-"+entry.key)&&k.slice(5,12)<period).sort().at(-1)?.[1]||hit?.cents;
+  const paid=data.get("status")==="paid";
+  if(paid){
+    const match=monthlyPlan(movements,{...s,monthPlan:plan},parseLocalDate(period<month?now:period+"-01")).find(r=>r.id===id)?.possible;
+    if(match){
+      if(!confirm("Hay un gasto similar de "+money(match.amount,s.currency)+". ¿Vincularlo sin descontar de nuevo?"))return;
+      (plan.links||={})[id]=match.id;
+    }else{
+      if(!confirm("¿Registrar hoy el pago de "+fmt(n,s)+"?"))return;
+      const time=new Date().toISOString();
+      movements.unshift({id,type:"expense",description:name,amount:n/100,date:now,category:"Servicios",paymentMethod:"",recurring:{enabled:false},createdAt:time,updatedAt:time});
+    }
+  }
+  app.ui.billSeed=null;app.ui.view="month";history.replaceState({view:"month"},"","#month");
+  app.updateSettings({monthPlan:plan},(paid?"Pago registrado":"Factura pendiente")+(prior&&prior!==n?" · "+((n/prior-1)*100).toLocaleString("es-AR",{maximumFractionDigits:1,signDisplay:"always"})+"%":""));
+  window.scrollTo(0,0);
+}
+export function cardForms(c={},index=-1){
+  const latest=Object.values(c.cycles||{}).sort((a,b)=>b.dueDate.localeCompare(a.dueDate))[0];
+  return `<details class="editor22" ${index===-1&&!c.id?"open":""}><summary>${c.id?"Actualizar fechas o resumen":"Agregar tarjeta"}</summary>
+    <form class="form-stack" data-form="card22" data-index="${index}">
+      ${picker("card","Tarjeta o resumen")}
+      <label>Nombre<input required name="alias" maxlength="30" value="${esc(c.name)}" placeholder="Visa Macro" autocomplete="off"></label>
+      <label>Últimos cuatro dígitos (opcional)<input inputmode="numeric" maxlength="4" autocomplete="off" name="last4" pattern="[0-9]{4}" value="${esc(c.last4)}" placeholder="0000"></label>
+      <div class="two-col"><label>Cierre<input name="close" required type="date" value="${latest?.closing||""}"></label>
+      <label>Vencimiento<input name="due" required type="date" value="${latest?.dueDate||""}"></label></div>
+      <label>Total del resumen${amount("total",latest?.total,"Opcional")}</label>
+      <div data-quota-review hidden></div>
+      <button class="primary-btn" type="submit">Guardar tarjeta</button></form></details>`;
+}
+export function cardSummary(c,i,rows,s){
+  const pending=rows.filter(r=>!r.paid&&r.plan.card===c.id);
+  const first=pending[0]?.date;
+  const current=Object.values(c.cycles||{}).sort((a,b)=>b.closing.localeCompare(a.closing))[0];
+  const total=list=>fmt(list.reduce((v,r)=>v+r.cents,0),s);
+  const after=pending.filter(r=>!r.statement&&r.plan.purchase>current?.closing);
+  const future=pending.filter(r=>r.date>first&&r.number>1&&!after.includes(r));
+  return `<article class="card22"><div class="fd-row"><strong>${esc(cardName(c))}</strong>${icon("wallet")}</div>
+    <small>${current?"Cierre · "+short(current.closing)+" / Vence · "+short(current.dueDate):"Cierra el "+c.close+" · Vence el "+c.due}</small>
+    ${first?row((pending[0].statement?"Resumen":"Previsto")+" · "+short(first),total(pending.filter(r=>r.date===first))):"<small>Sin pagos pendientes registrados</small>"}
+    ${after.length?row("Compras posteriores al cierre",total(after)):""}
+    ${future.length?row("Cuotas posteriores",total(future)):""}
+    ${Object.entries(c.cycles||{}).filter(([,v])=>v.settled).map(([k,v])=>`<button data-action="undo-statement" data-period="${esc(k)}" data-index="${i}">Reabrir resumen · ${short(v.dueDate)}</button>`).join("")}
+    ${cardForms(c,i)}
+    ${!rows.some(r=>r.plan.card===c.id)?`<button data-action="remove-card" data-index="${i}">Quitar tarjeta</button>`:""}</article>`;
+}
+function saveCard(app,form){
+  const data=Object.fromEntries(new FormData(form)),s=app.state.settings,cards=[...(s.cards||[])];
+  const i=+form.dataset.index,c=cards[i]||{id:crypto.randomUUID()},name=clean(data.alias),last4=data.last4;
+  const closing=data.close,dueDate=data.due,total=Math.round(+data.total*100);
+  if(!name||/\d{5}/.test(name.replace(/\D/g,""))||last4&&!/^\d{4}$/.test(last4))return alert("Usá un nombre sin el número de la tarjeta.");
+  if(cards.some(x=>x.id!==c.id&&x.name.toLowerCase()===name.toLowerCase()&&(x.last4||"")===last4))return alert("Esa tarjeta ya existe.");
+  if(!validDate(closing)||!validDate(dueDate)||closing>=dueDate||dueDate>shift(closing,60))return alert("Revisá el cierre y el vencimiento.");
+  const key=monthOf(dueDate),cycles={...c.cycles};
+  const old=cycles[key],id="resumen-"+c.id+"-"+key;
+  if(old?.settled||app.state.movements.some(m=>m.id===id))return alert("Ese resumen ya está pago. Elegí el próximo período.");
+  if(Object.entries(cycles).some(([k,v])=>k!==key&&monthOf(v.closing)===monthOf(closing)))return alert("Ya hay un resumen para ese cierre. Revisá el período.");
+  if(total&&!confirm("El total del resumen incluye las compras y cuotas de ese vencimiento. ¿Guardar "+fmt(total,s)+"?"))return;
+  if(!total&&old?.total&&!confirm("¿Quitar el total y volver a las cuotas registradas?"))return;
+  cycles[key]={closing,dueDate,total};
+  const value={...c,name,last4,cycles,close:Number(closing.slice(-2)),due:Number(dueDate.slice(-2))};
+  if(i>=0)cards[i]=value;else cards.push(value);
+  const plans=[...(s.plans||[])];
+  for(const el of form.querySelectorAll("[data-quota]:checked")){
+    const q=JSON.parse(el.dataset.quota),count=q.count-q.number;
+    if(count<=0||!total)continue;
+    const first=dateIn(dueDate,1,value.due);
+    if(plans.some(p=>p.card===c.id&&p.first===first&&p.cents===q.cents*count&&p.count===count))continue;
+    plans.push({id:crypto.randomUUID(),card:c.id,label:"Cuotas del resumen",first,purchase:closing,day:value.due,count,cents:q.cents*count,settled:[]});
+  }
+  app.updateSettings({cards,plans},"Tarjeta guardada");
+}
+export function creditFields(settings){
+  const cards=settings.cards||[];
+  if(!cards.length)return "";
+  return `<fieldset class="form-stack credit22" hidden disabled>
+    <label>Tarjeta<select name="creditCard" required><option value="">Elegí tu tarjeta</option>${cards.map((c,i)=>`<option value="${i}">${esc(cardName(c))}</option>`).join("")}</select></label>
+    <div class="two-col"><label>Cuotas<input name="count" type="number" min="1" max="120" required value="1"></label>
+    <label>Primer pago<input type="date" name="first" required></label></div><small>Se descuenta al pagar el resumen.</small></fieldset>`;
+}
+export function updateCredit(form,s,field){
+  const box=form.querySelector(".credit22");
+  if(!box)return false;
+  const f=form.elements,active=/^(credito|crédito|visa|mastercard|amex)$/i.test(f.paymentMethod.value);
+  box.disabled=box.hidden=!active;
+  if(!active)return false;
+  if(field==="paymentMethod"||field==="quick"||!f.creditCard.value){
+    const list=s.cards.map((c,i)=>[c.name.toLowerCase(),i]).filter(([name])=>name.includes(f.paymentMethod.value.toLowerCase())||s.cards.length===1);
+    if(field==="paymentMethod"||list.length===1)f.creditCard.value=list.length===1?list[0][1]:"";
+  }
+  if(field!=="first"&&(["paymentMethod","creditCard","date","quick"].includes(field)||!f.first.value))
+    f.first.value=f.creditCard.value&&f.date.value?firstDue(f.date.value,s.cards[f.creditCard.value]):"";
+  form.querySelector("[data-bill]").hidden=true;
+  form.querySelector("[type=submit]").textContent="Agendar compra en tarjeta";
+  return true;
+}
+
+const scans=new WeakMap();
+async function scan(app,panel,file,page=1){
+  const mode=panel.dataset.read,form=panel.closest("form"),status=panel.querySelector("small");
+  const f=form.elements,submit=form.querySelector('[type="submit"]');
+  scans.get(panel)?.controller.abort();
+  const controller=new AbortController(),token={file,controller,page};
+  scans.set(panel,token);
+  const ok=()=>panel.isConnected&&scans.get(panel)===token;
+  const timer=setTimeout(()=>controller.abort(),85000);
+  if(submit)submit.disabled=true;
+  status.textContent="Leyendo…";
+  try{
+    const {readReceipt}=await import("./receiptReader.js?v=22");
+    if(!ok())return;
+    const {fields:b,pages}=await readReceipt(file,{mode,page,today:todayISO(),currency:app.state.settings.currency,signal:controller.signal,report:t=>{if(ok())status.textContent=t;}});
+    if(!ok())return;
+    panel.querySelector("[data-pages22]").hidden=pages<=1;
+    panel.querySelector("[data-action=prev22]").disabled=page===1;
+    panel.querySelector("[data-action=next22]").disabled=page>=pages;
+    if(pages===1)scans.delete(panel);
+    const check=(pages>1?"Página "+page+" de "+pages+" · ":"")+(b.period?"Período "+b.period+" · ":"")+(b.cents?"Revisá los datos antes de guardar.":"Completá el importe y revisá las fechas.");
+    status.textContent=check;
+    if(mode==="guide"){
+      if(!b.name&&!b.cents&&!b.due){status.textContent="No pude reconocerla. Elegí el servicio abajo.";return;}
+      app.planRead(form);
+      const d=app.ui.guide;
+      const label=clean(b.name)||"Servicio";
+      const matches=d.items.filter(x=>x.label===label||serviceKey(label)&&serviceKey(x.label)===serviceKey(label));
+      if(matches.length>1)return alert("Hay varios servicios similares. Elegí cuál actualizar en Mi mes.");
+      const item=matches[0]||{type:"expense",key:crypto.randomUUID(),label,variable:true,newItem:true};
+      if(!matches.length)d.items.push(item);
+      Object.assign(item,{provider:label,cents:b.cents||0,day:Number(b.due.slice(-2)),exactDate:b.due,variable:true,remind:true});
+      d.edit=d.items.indexOf(item);
+      app.render();app.root.querySelector(".service22[open]")?.scrollIntoView({block:"center"});return;
+    }
+    if(mode==="card"){
+      if(b.name&&!f.alias.value)f.alias.value=b.name;
+      if(b.last4&&f.last4.value&&b.last4!==f.last4.value){status.textContent="Los últimos dígitos no coinciden. Revisá la tarjeta.";return;}
+      if(b.last4)f.last4.value=b.last4;
+      f.close.value=b.closing;f.due.value=b.due;
+      setAmount(f.total,b.cents?b.cents/100:"");
+      const options=form.querySelector("[data-quota-review]");
+      const qs=b.quotas.filter(q=>q.count>q.number);
+      options.hidden=!qs.length;
+      options.innerHTML="Agregar solo cuotas futuras que falten"+qs.map(q=>`<label class="switch"><input type="checkbox" data-quota="${esc(JSON.stringify(q))}">${q.count-q.number} × ${fmt(q.cents,app.state.settings)}</label>`).join("");
+      return;
+    }
+    setAmount(f.amount,b.cents?b.cents/100:"");
+    if(mode==="income"){
+      f.description.value=clean(b.name);
+      f.date.value=b.due||"";
+      return;
+    }
+    const entries=app.state.settings.monthPlan?.entries||[];
+    const matched=entries.filter(x=>x.type==="expense"&&b.name&&(x.provider===b.name||x.label===b.name||serviceKey(b.name)&&serviceKey(b.name)===serviceKey(x.label)));
+    if(matched.length===1)f.existing.value=matched[0].key;
+    else f.existing.value="";
+    f.provider.value=clean(b.name);
+    f.mode.value=b.due?"exact":"unknown";switchDate(f.mode);f.date.value=b.due;
+    f.status.value="pending";
+    if(matched.length===1){
+      const prev=matched[0].cents;
+      if(prev&&b.cents)status.textContent=fmt(prev,app.state.settings)+" → "+fmt(b.cents,app.state.settings)+" · "+check;
+    }
+  }catch(e){
+    if(ok())status.textContent=e.name==="ReadError"?e.message:"No pude leerlo. Probá otra imagen o completá a mano.";
+  }finally{
+    clearTimeout(timer);
+    if(submit&&form.isConnected&&(!scans.has(panel)||scans.get(panel)===token))submit.disabled=false;
+  }
+}
+function switchDate(el){
+  const f=el.form.elements, i=el.dataset.datemode;
+  for(const [name,mode] of [["day","approx"],["date","exact"]]){
+    const field=f[name+i];field.disabled=field.hidden=el.value!==mode;field.required=!field.hidden;
+  }
+}
+export function onControlChange(app,el){
+  const panel=el.closest?.("[data-read]");
+  if(panel&&el.type==="file"){
+    const file=el.files[0];el.value="";
+    if(file)scan(app,panel,file);
+    return true;
+  }
+  if(el.dataset.datemode!==undefined){switchDate(el);return true;}
+  if(el.dataset.billSelect!==undefined){
+    const f=el.form.elements,e=app.state.settings.monthPlan?.entries.find(x=>x.key===el.value);
+    f.provider.value=e?.provider||e?.label||"";
+    if(!f.amount.value&&e?.cents)setAmount(f.amount,e.cents/100);
+    f.notify.checked=e?.remind!==false;
+    if(e?.day&&!f.date.value){f.mode.value="approx";switchDate(f.mode);f.day.value=e.day;}
+    return true;
+  }
+  if(el.name==="due"&&el.form?.dataset.form==="card22"&&el.defaultValue&&el.value.slice(0,7)!==el.defaultValue.slice(0,7)&&Number(amountValue(el.form.elements.total))===Number(el.form.elements.total.defaultValue))setAmount(el.form.elements.total,"");
+  return false;
+}
+export function onControlClick(app,btn){
+  const action=btn.dataset.action,panel=btn.closest?.("[data-read]");
+  if(action==="undo-statement"){
+    const cards=app.state.settings.cards;
+    const cycle=cards?.[btn.dataset.index]?.cycles?.[btn.dataset.period];
+    if(cycle?.settled&&confirm("¿Volver a dejar el resumen pendiente?")){
+      delete cycle.settled;app.updateSettings({cards},"Resumen pendiente");
+    }
+  }else if(action==="pick22"){
+    const i=[...panel.querySelectorAll("[data-action=pick22]")].indexOf(btn);
+    panel.querySelectorAll("input")[i].click();
+  }else if(action==="prev22"||action==="next22"){
+    const token=scans.get(panel);
+    if(token)scan(app,panel,token.file,token.page+(action==="prev22"?-1:1));
+  }else if(action==="cal-month"){
+    app.ui.calOffset=Math.min(24,Math.max(-12,(app.ui.calOffset||0)+Number(btn.dataset.step)));app.render();
+  }else if(action==="add-bill"||action==="seed-bill"){
+    const f=btn.form?.elements;
+    app.ui.billKey=btn.dataset.key||"";
+    app.ui.billSeed=action==="seed-bill"?{name:f.description.value,cents:Math.round(Number(amountValue(f.amount))*100),due:btn.dataset.due}:null;
+    if(app.ui.billSeed){
+      const key=serviceKey(f.description.value),matches=app.state.settings.monthPlan?.entries.filter(r=>key&&key===serviceKey(r.label));
+      if(matches?.length===1)app.ui.billKey=matches[0].key;
+    }
+    app.navigate("bill");
+  }else if(action==="back22"){
+    if(app.ui.guide){
+      if(app.ui.guide.step>1){app.planRead(app.root.querySelector("[data-form=plan-guide]"));app.ui.guide.step--;}
+      else app.ui.guide=null;
+      app.render();
+    }
+    else if(history.state?.from){saveDraft(app);history.back();}
+    else app.navigate("dashboard");
+  }else if(action==="charge22"){
+    const f=btn.form.elements;
+    if(!f.amount.reportValidity()||!f.description.reportValidity())return true;
+    const n=Math.round(Number(amountValue(f.amount))*100),label=clean(f.description.value);
+    if(!label||n<=0||!Number.isSafeInteger(n))return true;
+    if(!confirm("¿Agendar este cobro sin sumarlo al disponible?"))return true;
+    app.ui.modal=null;
+    app.updateSettings({receivables:{...app.state.settings.receivables,[crypto.randomUUID()]:{label,cents:n,date:f.date.value}}},"Agendado en Mis cobros");
+  }else if(action==="key22"){
+    const input=btn.form.elements.expression,k=btn.dataset.key;
+    if(k==="expense"||k==="simulate"||k==="="){
+      const result=btn.form.querySelector(".result-box strong").textContent.replace(/[^\d.,-]/g,"");
+      const n=Number(result.replaceAll(".","").replace(",","."));
+      if(!result||!Number.isFinite(n))return true;
+      if(k==="=")input.value=result;
+      else{
+        if(n<=0)return true;
+        if(k==="expense"){app.openModal("expense");app.root.querySelector("[data-fields]").open=true;}
+        else app.navigate("simulate");
+        const dest=app.root.querySelector(k==="expense"?"form[data-form=expense] [name=amount]":"[name=cash]");
+        setAmount(dest,n);dest.dispatchEvent(new Event("input",{bubbles:true}));return true;
+      }
+    }else if(k==="C")input.value="";
+    else if(k==="⌫")input.value=input.value.slice(0,-1);
+    else if(input.value.length<100)input.value+=k;
+    input.dispatchEvent(new InputEvent("input",{bubbles:true,inputType:k==="⌫"?"deleteContentBackward":"insertText",data:k==="="?null:k}));
+  }else return false;
+  return true;
+}
+export function onControlSubmit(app,form){
+  if(form.dataset.form==="bill22")saveBill(app,form);
+  else if(form.dataset.form==="card22")saveCard(app,form);
+  else if(form.dataset.form==="expense"&&form.elements.creditCard&&!form.querySelector(".credit22").disabled){
+    const f=form.elements;
+    if(!f.creditCard.value||!f.date.value||f.date.value>todayISO()||f.first.value<f.date.value){alert("Revisá la tarjeta y las fechas.");return true;}
+    if(f.recurringEnabled.checked){alert("Elegí cuotas o gasto recurrente.");return true;}
+    const values={card:f.creditCard.value,purchase:f.date.value,count:f.count.value,first:f.first.value,total:amountValue(f.amount),label:clean(f.description.value||f.category.value)};
+    app.recordCardPurchase(values,true);
+  }else return false;
+  return true;
+}
+export function keepGoal(app){
+  const {settings:s,movements}=app.state;
+  const goal=savingsFor(movements,s);
+  const log=protectionLog(s,goal,todayISO());
+  if(Object.keys(log).length)s.protection={...s.protection,[s.currency]:log};
+}
+
+
+// The worker only needs reminder dates and generic service labels. No amounts,
+// aliases, credentials, document text or customer details leave this page.
+export const clearNotices=()=>navigator.serviceWorker?.controller?.postMessage({agenda22:null});
+export function syncNotices(app){
+  const worker=navigator.serviceWorker?.controller;
+  const user=app.ui.cloudSession?.user.id;
+  if(!worker||!user||localStorage.getItem("fd-device")!==user)return;
+  const today=todayISO(),s=app.state.settings;
+  const notices={};
+  const safeName=name=>String(name).match(/\b(edenor|edesur|telecentro|metrogas|aysa|internet|gas|luz|alquiler|expensas|agua|monotributo|celular|seguro|gimnasio|prepaga|electricidad)\b/i)?.[0]||"un servicio";
+  for(const e of events(app.state,today,3)){
+    if(!e.remind||!["card","bill"].includes(e.kind))continue;
+    const subject=e.kind==="card"?"tu tarjeta":safeName(e.label);
+    for(const n of [1,0]){
+      const key=shift(e.date,-n);
+      if(key<today)continue;
+      (notices[key]||=[]).push({subject,approx:e.estimated,advance:n===1});
+    }
+  }
+  const f=app.margin(),a=f.protected;
+  const alert=!a.full||f.pending||f.review?"":a.used?(a.percent<=50?"half":"used"):
+    a.risk?"risk":f.free<=a.full/1000?"near":"";
+  worker.postMessage({agenda22:{notices,alert,cycle:f.savings.from,asOf:today,quiet:!!localStorage.getItem("fd-quiet-"+user)}});
+}
+
+const draftForms=app=>[...app.root.querySelectorAll('form[data-form="bill22"], form[data-form="simulate"], form[data-form="card22"], form[data-form="plan"]')];
+export function saveDraft(app){
+  if(!app.root.querySelectorAll||app.ui.showAuth||app.ui.guide)return;
+  const drafts=app.drafts||={};
+  const list=draftForms(app).map(f=>({
+    form:f.dataset.form,idx:f.dataset.index,open:f.closest("details")?.open,
+    fields:[...f.elements].filter(el=>el.name&&el.type!=="file"&&el.type!=="submit").map(el=>[el.name,el.value,el.checked])
+  }));
+  if(list.length)drafts[app.ui.view]=list;
+}
+export function restoreDraft(app){
+  const draft=app.drafts?.[app.ui.view];
+  if(!draft||app.ui.showAuth)return;
+  delete app.drafts[app.ui.view];
+  for(const f of draftForms(app)){
+    const previous=draft.find(x=>f.dataset.form===x.form&&f.dataset.index===x.idx);
+    if(!previous)continue;
+    if(previous.open)f.closest("details").open=true;
+    for(const [key,value,checked] of previous.fields){
+      const input=f.elements[key];
+      if(!input)continue;
+      input.value=value;
+      if(input.type==="checkbox")input.checked=checked;
+      if(input.dataset.datemode!==undefined)switchDate(input);
+    }
+    if(f.elements.cash?.value)app.quickPurchase(f);
+  }
+}

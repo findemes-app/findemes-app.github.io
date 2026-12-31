@@ -1,22 +1,23 @@
-import {savingsFor, profileOf, isVariable, serviceKey, invoiceValue, centsOf, receivables} from "./finance.js?v=1";
-import {profiles, collections, collect, registerGoal, invoiceFor, suggestBill, savingsPanel} from "./planTools.js?v=1";
-import { setupReceipt } from "./receipt.js?v=1";
+import * as ui22 from "./control.js?v=22";
+import {savingsFor, profileOf, isVariable, serviceKey, invoiceValue, centsOf, receivables} from "./finance.js?v=22";
+import {profiles, collections, collect, registerGoal, invoiceFor, suggestBill} from "./planTools.js?v=22";
+import { setupReceipt } from "./receipt.js?v=22";
 import { amountValue, setupAmounts, setAmount } from "./amounts.js?v=1";
-import * as payCalendar from "./prediction.js?v=21";
-import { Dashboard, smallPurchases } from "./Dashboard.js?v=21";
-import * as expenseUI from "./AddExpenseModal.js?v=21";
-import { AddIncomeModal } from "./AddIncomeModal.js?v=21";
+import * as payCalendar from "./prediction.js?v=22";
+import { Dashboard, smallPurchases } from "./Dashboard.js?v=22";
+import * as expenseUI from "./AddExpenseModal.js?v=22";
+import { AddIncomeModal } from "./AddIncomeModal.js?v=22";
 import * as historyUI from "./MovementsList.js?v=15";
-import { BudgetPanel } from "./BudgetPanel.js?v=15";
-import { PredictionPanel } from "./PredictionPanel.js?v=21";
+import { BudgetPanel } from "./BudgetPanel.js?v=22";
+import { PredictionPanel } from "./PredictionPanel.js?v=22";
 import { SettingsPanel } from "./SettingsPanel.js?v=15";
-import { CalculatorModal, getCalculatorResult } from "./CalculatorModal.js?v=16";
+import { CalculatorModal, getCalculatorResult } from "./CalculatorModal.js?v=22";
 import { MonthlyHistoryPanel } from "./MonthlyHistoryPanel.js?v=21";
 import { AuthPanel } from "./AuthPanel.js?v=15";
 import { IndependentModePanel } from "./IndependentModePanel.js?v=21";
 import { icon } from "./icons.js?v=15";
 import { getDashboardMetrics, money } from "./calculations.js?v=21";
-import { getPrediction, comparePurchase, installments, firstDue } from "./prediction.js?v=21";
+import { getPrediction, comparePurchase, installments, firstDue } from "./prediction.js?v=22";
 import { parseLocalDate, formatDate, todayISO } from "./dateUtils.js?v=15";
 import { exportCSV, exportJSON, loadState, normalizeState, resetState, saveState } from "./storage.js?v=15";
 import { normalizeIndependentMode } from "./independentMode.js?v=21";
@@ -72,7 +73,7 @@ export class App {
 
   start() {
     this.bindInstallPrompt();
-    navigator.serviceWorker?.addEventListener("controllerchange",()=>this.syncPulse());
+    navigator.serviceWorker?.addEventListener("controllerchange",()=>{this.syncPulse();if(!this.ui.showAuth)ui22.syncNotices(this);});
     navigator.serviceWorker?.addEventListener("message",e=>{
       if(["radar","month","movements","dashboard"].includes(e.data?.fdView)){
         if(!this.ui.showAuth&&!this.ui.modal&&!this.ui.guide)this.navigate(e.data.fdView);
@@ -101,7 +102,7 @@ export class App {
     window.setInterval(()=>this.retryPending(),60000);
     const token=loadCloudSession();
     if(token) this.restoreCloudSession(token);
-    document.title="Fin de Mes 2.1";
+    document.title="Fin de Mes 2.2";
     this.render();
     this.root.addEventListener("click", (event) => this.handleClick(event));
     this.root.addEventListener("toggle",event=>{
@@ -121,7 +122,7 @@ export class App {
 
   viewFromHash() {
     const view = window.location.hash.replace("#", "");
-    return ["month","collections","salary","week","directory", "radar", "simulate", "cards", "dashboard", "movements", "budget", "prediction", "history", "settings"].includes(view) ? view : "dashboard";
+    return ["calendar","bill","month","collections","salary","week","directory", "radar", "simulate", "cards", "dashboard", "movements", "budget", "prediction", "history", "settings"].includes(view) ? view : "dashboard";
   }
 
   applyHistoryState() {
@@ -132,19 +133,24 @@ export class App {
     }
     this.ui.view = this.viewFromHash();
     this.render();
+    ui22.restoreDraft(this);
   }
 
   navigate(view) {
     this.ui.guide=null;
     this.ui.weekAmount=undefined;
     this.trackPlan();
+    ui22.saveDraft(this);
+    const from=this.ui.view;
     this.ui.view = view;
+    if(view==="calendar")this.ui.calOffset=0;
     window.scrollTo(0,0);
     this.ui.modal = null;
     if (window.location.hash !== `#${view}`) {
-      history.pushState({ view }, "", `#${view}`);
+      history.pushState({ view,from }, "", `#${view}`);
     }
     this.render();
+    ui22.restoreDraft(this);
   }
 
   async restoreCloudSession(token) {
@@ -187,6 +193,7 @@ export class App {
     this.root.innerHTML = `
       <main class="app-shell fd-app ${this.ui.showAuth?"fd-login":""}" data-screen="${this.ui.view}">
         <header class="topbar">
+          ${!this.ui.showAuth&&(this.ui.guide||this.ui.view!=="dashboard")?'<button class="back22" data-action="back22" aria-label="Volver">‹ Volver</button>':""}
           <div class="fd-brand">
             <svg viewBox="0 0 40 40" width="38" height="38" aria-hidden="true"><rect width="40" height="40" rx="13" fill="#00664e"/><path d="M10 29V16a6 6 0 0 1 6-6h15l-4 6H16v4h9l-4 6h-5v3Z" fill="#d2ffad"/><circle cx="28" cy="27" r="3.3" fill="white"/></svg>
             <strong>Fin de Mes</strong>
@@ -213,6 +220,8 @@ export class App {
     `;
     setupAmounts(this.root);
     this.stopReceipt=setupReceipt(this.root,this.state);
+    this.root.querySelectorAll(".service22 input").forEach(input=>input.addEventListener("invalid",()=>{input.closest("details").open=true;}));
+    if(!this.ui.showAuth)ui22.syncNotices(this);
     if(prefsOpen&&this.root.querySelector(".fd-prefs")) this.root.querySelector(".fd-prefs").open=true;
     this.root.querySelector(".auth-submit")?.insertAdjacentHTML("beforebegin",
       '<label style="display:flex;align-items:center;gap:10px"><input type="checkbox" name="remember" style="width:20px;height:20px;min-height:0">Recordarme en este dispositivo</label>');
@@ -414,6 +423,7 @@ export class App {
   }
 
   async stopPush(session){
+    ui22.clearNotices();
     localStorage.removeItem("fd-device");
     const reg=await navigator.serviceWorker.getRegistration();
     const sub=await reg?.pushManager?.getSubscription();
@@ -483,22 +493,13 @@ export class App {
         </section>
         <section class="fd-box">
           <h2>Mis tarjetas</h2>
-          ${cards.map((c,i)=>`<div class="fd-row"><b>${escape(c.name)}</b><span>Cierra el ${c.close} · Vence el ${c.due}</span>
-          ${!rows.some(r=>r.plan.card===c.id)?`<button data-action="remove-card" data-index="${i}">Quitar</button>`:""}</div>`).join("")}
-          <details ${cards.length?"":"open"}><summary>Agregar tarjeta</summary>
-          <form class="form-stack" data-form="card">
-            <label>Alias, sin números de tarjeta<input required name="alias" maxlength="28" placeholder="Visa del banco"></label>
-            <div class="two-col">
-              <label>Día de cierre<input type="number" required min="1" max="31" name="close"></label>
-              <label>Día de pago<input type="number" required min="1" max="31" name="due"></label>
-            </div>
-            <button type="submit">Guardar tarjeta</button>
-          </form></details>
+          ${cards.map((c,i)=>ui22.cardSummary(c,i,rows,settings)).join("")}
+          ${ui22.cardForms({},cards.length?-2:-1)}
         </section>
         ${cards.length?`<section class="fd-box"><h2>Registrar compra</h2>
           
           <form class="form-stack" data-form="plan">
-            <label>Tarjeta<select name="card">${cards.map((c,i)=>`<option value="${i}">${escape(c.name)}</option>`).join("")}</select></label>
+            <label>Tarjeta<select name="card">${cards.map((c,i)=>`<option value="${i}">${escape(c.name+(c.last4?" · "+c.last4:""))}</option>`).join("")}</select></label>
             <label>Concepto<input required maxlength="46" name="label" placeholder="Heladera"></label>
             <label>Importe total (incluí intereses si hay)<input type="number" name="total" min="0.01" step="0.01" required></label>
             <label>Cuotas<input type="number" name="count" min="1" max="120" value="3" required></label>
@@ -513,7 +514,7 @@ export class App {
             const group=pending.filter(r=>r.date.startsWith(key));
             return `<details ${key===months[0]?"open":""}><summary>${parseLocalDate(key+"-01").toLocaleDateString("es-AR",{month:"long",year:"numeric"})} · <b>${total(group)}</b></summary>
             ${group.map(r=>`<article style="border-top:1px solid var(--line);padding:14px 0">
-              <b>${escape(r.plan.label)} · ${fmt(r.cents)}</b><br>
+              <b>${r.statement?"Resumen":escape(r.plan.label)} · ${fmt(r.cents)}</b><br>
               <span>${escape(cards.find(c=>c.id===r.plan.card)?.name)} · ${r.number}/${r.plan.count} · ${formatDate(r.date)}</span>
               <div class="fd-row"><button data-action="pay-card" data-index="${rows.indexOf(r)}">Registrar pago</button>
               <button data-action="settle-card" data-index="${rows.indexOf(r)}">Ya lo cargué</button></div>
@@ -521,33 +522,37 @@ export class App {
           }).join("") || "<p>Sin compromisos pendientes.</p>"}
           </section>`:""}
         ${rows.length?`<section class="fd-box outlook"><h2>Compras</h2>
-          ${settings.plans.map((plan,i)=>`<details><summary>${escape(plan.label)} · ${fmt(plan.cents)} · ${formatDate(plan.purchase)}</summary>
-          ${rows.filter(r=>r.plan===plan).map(r=>`<div class="fd-row"><span>${r.number}/${plan.count} · ${formatDate(r.date)} · ${fmt(r.cents)} · ${r.paid?"Pagada":"Pendiente"}</span>
+          ${(settings.plans||[]).map((plan,i)=>`<details><summary>${escape(plan.label)} · ${fmt(plan.cents)} · ${formatDate(plan.purchase)}</summary>
+          ${rows.filter(r=>r.plan===plan).map(r=>`<div class="fd-row"><span>${r.number}/${plan.count} · ${formatDate(r.date)} · ${fmt(r.cents)} · ${r.covered?"Incluida en resumen":r.paid?"Pagada":"Pendiente"}</span>
           ${plan.settled?.includes(r.number-1)?`<button data-action="undo-card" data-index="${rows.indexOf(r)}">Reabrir</button>`:""}</div>`).join("")}
           <button data-action="remove-plan" data-index="${i}">Quitar plan</button></details>`).join("")}</section>`:""}
       </div>`;
   }
 
   saveCardForm(form) {
-    const data=Object.fromEntries(new FormData(form));
+    this.recordCardPurchase(Object.fromEntries(new FormData(form)));
+  }
+
+  recordCardPurchase(data,modal=false) {
     const cards=this.state.settings.cards||[];
-    if(form.dataset.form==="card"){
-      const name=data.alias.trim();
-      if(!name || /\d{6}/.test(name.replace(/\D/g,"")) || cards.some(c=>c.name.toLowerCase()===name.toLowerCase())){
-        return this.toast("Usá un alias único, sin números de tarjeta.");
-      }
-      return this.updateSettings({cards:[...cards,{id:crypto.randomUUID(),name,close:+data.close,due:+data.due}]},"Tarjeta agregada");
-    }
     const c=cards[data.card], cents=Math.round(+data.total*100), count=+data.count;
-    if(!data.label.trim() || !Number.isSafeInteger(cents) || cents<count || data.first<data.purchase){
-      return this.toast("Revisá el concepto, el monto y las fechas.");
+    if(!c||!Number.isInteger(count)||count<1||count>120||!data.label.trim() || !Number.isSafeInteger(cents) || cents<count || data.first<data.purchase){
+      return alert("Revisá el concepto, el monto y las fechas.");
     }
     const plan={id:crypto.randomUUID(),card:c.id,label:data.label.trim(),purchase:data.purchase,
       first:data.first,day:c.due,count,cents,settled:[]};
     const plans=this.state.settings.plans||[];
     if(plans.some(p=>["card","label","purchase","count","cents"].every(k=>p[k]===plan[k])) &&
        !confirm("Ya hay una compra igual. ¿Agregar otra?")) return;
-    this.updateSettings({plans:[...plans,plan]},"Compra registrada");
+    const s=this.state.settings;
+    const label=serviceKey(plan.label);
+    const rows=payCalendar.monthlyPlan(this.state.movements,s,parseLocalDate(plan.purchase)).filter(r=>
+      r.type==="expense"&&!r.done&&!r.possible&&!r.overdue&&((label&&label===serviceKey(r.label))||r.label.toLowerCase()===plan.label.toLowerCase()));
+    if(rows.length===1&&confirm("¿Es el pago de "+rows[0].label+" de ese mes? Al vincularlo se reserva solo en la tarjeta.")){
+      plan.billId=rows[0].id;
+    }
+    if(modal){this.ui.modal=null;this.ui.editingId=null;}
+    this.updateSettings({plans:[...plans,plan]},"Compra registrada en Tarjetas");
   }
 
   cardAction(action, index) {
@@ -563,6 +568,18 @@ export class App {
     const row=installments(settings,movements)[index];
     if(!row) return;
     const {plan,number,cents,id,paid}=row;
+    if(row.statement){
+      if(paid)return;
+      if(action==="settle-card"){
+        if(!confirm("¿Ya pagaste este resumen y registraste el gasto?"))return;
+        row.cycle.settled=true;
+      }else if(action==="pay-card"){
+        if(!confirm("¿Registrar "+money(cents/100,settings.currency)+" por el resumen? Si ya lo cargaste elegí «Ya lo cargué»."))return;
+        const time=new Date().toISOString();
+        movements.unshift({id,type:"expense",category:"Tarjeta",description:"Resumen "+plan.label,amount:cents/100,date:todayISO(),paymentMethod:"Pago de tarjeta",recurring:{enabled:false},createdAt:time,updatedAt:time});
+      }else return;
+      this.updateSettings({cards:settings.cards},"Resumen actualizado");return;
+    }
     if(action==="undo-card") plan.settled=plan.settled.filter(i=>i!==number-1);
     else if(paid) return;
     else if(action==="settle-card"){
@@ -1095,8 +1112,10 @@ export class App {
     const items=plan?.entries.filter(e=>e.type==="expense").map(e=>({...e})) || [];
     for(const e of items){
       e.variable=isVariable(e);
-      const current=invoiceValue(plan,e,todayISO().slice(0,7),movements);
-      if(e.variable&&current&&!current.invoiced)e.cents=current.cents;
+      const period=todayISO().slice(0,7);
+      e.exactDate=plan.dates?.["plan-"+(e.starts>period?e.starts:period)+"-"+e.key]||"";
+      const current=invoiceValue(plan,e,period,movements);
+      if(e.variable&&current)e.cents=current.cents;
     }
     if(!plan && old.fixed) items.push({label:"Otros fijos",key:"previous",cents:old.fixed,day:0,type:"expense"});
     this.ui.paydayNotice=false;
@@ -1122,23 +1141,7 @@ export class App {
       ${d.step===1?`${profiles(d.profile)}
         ${salary?`<label>Sueldo neto mensual${field("income",d.income)}</label>
         ${this.paydayFields(d)}`:""}`:
-        d.step===2?`<h2>¿Qué pagás todos los meses?</h2>
-        <div class="chip-row" style="flex-wrap:wrap;overflow:visible">${tags.map((label,i)=>{
-          const on=d.items.some(x=>x.label===label);
-          return `<button type="button" class="chip" aria-pressed="${on}" style="${on?"background:#075543;color:white":""}" data-action="plan-item" data-label="${label}">${on?"✓ ":"+ "}${label}</button>`;
-        }).join("")}</div>
-        ${d.items.map((item,i)=>`<div class="fd-bill-row">
-          <div class="fd-row"><b>${escape(item.label)}</b>
-          ${tags.includes(item.label)?"":`<button type="button" class="ghost-btn small" data-action="plan-item" data-label="${escape(item.label)}">Quitar</button>`}
-          <select name="variable${i}" aria-label="Tipo de importe de ${escape(item.label)}" data-variable="${i}">
-            <option value="fixed">Fijo</option><option value="variable" ${item.variable?"selected":""}>Variable</option>
-          </select></div>
-          <div class="fd-bill-inputs">${field("sum"+i,item.cents).replace('min="0"',item.variable?'min="0"':'required min="0.01"').replace('placeholder="Importe"',item.variable?'placeholder="Estimado (opcional)"':'placeholder="Importe"')}
-          <input name="day${i}" aria-label="Día opcional" placeholder="Día" type="number" inputmode="numeric" min="1" max="31" value="${item.day||""}"></div>
-          ${item.newItem?`<label class="switch"><input type="checkbox" name="prior${i}" ${item.paidBefore?"checked":""}>Ya lo pagué este mes</label>`:""}
-          </div>`).join("")}
-
-`:
+        d.step===2?ui22.guideServices(d,tags,field,fmt):
         `<h2>¿Cuánto querés ahorrar?</h2>
         <div class="chip-row">${[0,5,10,20].map(n=>`<button type="button" class="chip" data-action="plan-rate" data-rate="${n}" style="${d.rate===n?"background:#075543;color:white":""}">${n?n+"%":"Por ahora nada"}</button>`).join("")}</div>
         <label>Porcentaje<input type="number" name="rate" min="0" max="100" required value="${d.rate}"></label>
@@ -1158,7 +1161,7 @@ export class App {
       if(e.newItem)e.paidBefore=data.has("prior"+i);
       const before=e.cents;
       e.cents=Math.round(Number(data.get("sum"+i))*100);if(e.cents!==before)e.estimateFrom=todayISO().slice(0,7);
-      e.day=Number(data.get("day"+i));if(e.day)delete e.timing;});
+      ui22.readDates(e,data,i);});
     if(d.step===3) d.rate=Number(data.get("rate"));
   }
 
@@ -1169,11 +1172,18 @@ export class App {
     this.trackPlan();
     const {settings}=this.state;
     const expenses=d.items.filter(i=>i.cents>0||i.variable).map(({paidBefore,newItem,...entry})=>entry);
+    if(expenses.some(e=>e.exactDate&&e.exactDate.slice(0,7)<todayISO().slice(0,7)))return alert("Revisá la fecha de vencimiento. Para meses anteriores usá Mi mes.");
     const entries=d.income?[{key:"income",type:"income",label:"Sueldo",day:d.day,lastBusinessDay:d.lastBusinessDay,cents:d.income},...expenses]:expenses;
     const fixed=expenses.reduce((v,e)=>v+e.cents,0);
-    const previous=settings.monthPlan?.currency===settings.currency?settings.monthPlan:{};
+    const previous=settings.monthPlan?.currency===settings.currency?structuredClone(settings.monthPlan):{};
     const links=previous.links||{};
     const monthPlan={...previous,entries,rate:d.rate,currency:settings.currency,links,trackedMonth:todayISO().slice(0,7)};
+    for(const e of expenses){
+      const original=previous.entries?.find(r=>r.key===e.key);
+      if(e.exactDate&&!original)e.starts=e.exactDate.slice(0,7);
+      if(!e.exactDate)delete monthPlan.dates?.["plan-"+monthPlan.trackedMonth+"-"+e.key];
+      ui22.saveDates(monthPlan,e,todayISO());
+    }
     for(const e of d.items.filter(i=>i.newItem&&i.paidBefore)){
       (monthPlan.ignored||={})["plan-"+monthPlan.trackedMonth+"-"+e.key]=true;
     }
@@ -1338,7 +1348,8 @@ export class App {
           <input name="amount" type="number" inputmode="decimal" step="0.01" min="0.01" max="99999999999" value="${e.amount||""}" placeholder="Importe" aria-label="Importe de ${esc(e.label)}">
           ${e.type==="expense"?btn(e,"invoice","Actualizar"):""}
         </div>`:""}
-        ${when?"<small>"+when+"</small>":""}
+        ${when?"<small>"+when+(e.type==="expense"&&!e.exact?" · estimado":"")+"</small>":""}
+        ${e.type==="expense"&&!e.overdue?`<button data-action="add-bill" data-key="${esc(e.key)}" class="ghost-btn small">${e.day?"Importar factura o cambiar fecha":"Agregar fecha o factura"}</button>`:""}
         ${e.possible?"¿Es este movimiento? "+desc(e.possible):""}
         <div style="display:flex;gap:6px;flex-wrap:wrap">
           ${btn(e,"confirm",e.possible?"Vincular registro":e.type==="income"?"Ya cobré":e.overdue?"Pagar hoy":"Ya pagué")}
@@ -1351,10 +1362,7 @@ export class App {
     };
     return `<section class="card" style="padding:16px">
       <div class="section-head"><strong>Plan del mes</strong><button class="ghost-btn small" data-action="plan-start">Editar</button></div>
-      <details id="monthly-pending"><summary style="padding:10px 0">${next.length?next.length+" por confirmar":"Pagos confirmados"}${missing.length?" · "+missing.length+" sin fecha":""}</summary>
-      ${missing.map(e=>`<div style="padding:10px 0"><p>¿Cuándo vence ${esc(e.label)} cada mes?</p>
-        <div class="fd-pair">${btn(e,"before","Antes de cobrar")}${btn(e,"after","Después de cobrar")}</div></div>`).join("")}
-      ${rows.filter(e=>profileOf(s)!=="independent"&&!e.overdue&&!e.day&&e.timing).map(e=>`<div style="padding:8px 0">${esc(e.label)} · ${e.timing==="before"?"Antes de cobrar":"Después de cobrar"} ${btn(e,e.timing==="before"?"after":"before","Cambiar")}</div>`).join("")}
+      <details id="monthly-pending" ${next.length&&next.length<=2?"open":""}><summary style="padding:10px 0">${next.length?next.length+" por confirmar":"Pagos confirmados"}${missing.length?" · "+missing.length+" sin fecha":""}</summary>
       ${next.map(renderRow).join("")}
       ${rows.filter(e=>plan.ignored?.[e.id]).map(e=>`<div class="fd-row">${esc(e.label)} · omitido ${btn(e,"restore","Restaurar")}</div>`).join("")}</details></section>`;
   }
@@ -1426,7 +1434,7 @@ export class App {
   installmentNews(){
     const {movements,settings}=this.state;
     const today=todayISO(),month=today.slice(0,7);
-    const last=installments(settings,movements).filter(r=>r.plan.count>1&&r.number===r.plan.count&&r.paid&&r.date.startsWith(month)&&r.date<=today);
+    const last=installments(settings,movements).filter(r=>r.plan.count>1&&r.number===r.plan.count&&r.paid&&!r.covered&&r.date.startsWith(month)&&r.date<=today);
     if(!last.length)return "";
     const total=last.reduce((n,r)=>n+r.cents,0);
     return `<button class="fd-invite" data-nav="cards">Terminaste de pagar ${last.length===1?"una compra":last.length+" compras"}. El mes que viene liberás ${money(total/100,settings.currency)} →</button>`;
@@ -1434,6 +1442,8 @@ export class App {
 
   renderView(viewState) {
     if(this.ui.guide) return this.planGuide();
+    if(this.ui.view==="calendar")return ui22.agenda(viewState,this.ui.calOffset||0);
+    if(this.ui.view==="bill")return ui22.billView(this);
     if(this.ui.view==="collections"||this.ui.view==="salary"&&profileOf(viewState.settings)==="independent")return collections(viewState);
     if(this.ui.view==="salary") return this.salaryPanel();
     if(this.ui.view==="week") return this.weeklyPanel();
@@ -1458,9 +1468,12 @@ export class App {
     const saving=this.pilotPanel(pilot,pulse);
     if(this.ui.view==="month"){
       return `<div class="page-head"><h1>Mi mes</h1><button class="ghost-btn small" data-nav="dashboard">← Inicio</button></div>
-        ${this.recurringBox()}
+        ${ui22.savingsBox(viewState,this.margin(),true)}
+        <div class="fd-pair"><button data-nav="calendar" class="ghost-btn">Calendario</button><button data-nav="cards" class="ghost-btn">Tarjetas y cuotas</button></div>
+        <button class="primary-btn" data-action="add-bill">+ Agregar factura</button>
+        ${ui22.upcoming(viewState)}
         ${this.planSummary()}
-        ${savingsPanel(viewState)}
+        ${this.recurringBox()}
         ${profileOf(viewState.settings)!=="salary"||receivables(viewState.movements,viewState.settings).length?'<button class="ghost-btn wide" data-nav="collections">Mis cobros →</button>':""}
         <div class="fd-profile">
         ${[["week","repeat","Tu semana"],["budget","target","Presupuesto"],["salary","chart","Sueldo futuro"],["history","list","Historial mensual"],["prediction","chart","Proyección"]].filter(([view])=>view!=="salary"||profileOf(viewState.settings)!=="independent").map(([view,sym,label])=>`<button data-nav="${view}">${icon(sym)}${label}</button>`).join("")}
@@ -1558,6 +1571,7 @@ export class App {
 
     const action = button.dataset.action;
     if (!action) return;
+    if(ui22.onControlClick(this,button))return;
     if(action==="omit-collection"||action==="link-collection")return collect(this,button.form,action);
     if(action==="invoice-only"){
       const form=button.form, value=centsOf(amountValue(form.elements.amount));
@@ -1601,6 +1615,7 @@ export class App {
         this.planRead(button.form);
         const items=this.ui.guide.items, label=button.dataset.label;
         const index=items.findIndex(e=>e.label===label);
+        this.ui.guide.edit=index>=0?-1:items.length;
         if(index>=0) items.splice(index,1);
         else items.push({label,type:"expense",key:label,cents:0,day:0,newItem:true,variable:isVariable({label})});
         this.render();
@@ -1655,6 +1670,7 @@ export class App {
     event.preventDefault();
     const form = event.target;
     const type = form.dataset.form;
+    if(ui22.onControlSubmit(this,form))return;
     if(type==="payday-update")return this.savePayday(form);
     if(type==="plan-guide") return this.planNext(form);
     if(type==="collect"||type==="receivable")return collect(this,form,type);
@@ -1674,7 +1690,7 @@ export class App {
       return this.updateSettings({pilotSavings},"Ahorro actualizado");
     }
     if (type === "simulate") return this.compareForm(form);
-    if (type === "card" || type === "plan") return this.saveCardForm(form);
+    if (type === "plan") return this.saveCardForm(form);
     if (type === "expense") this.saveMovement(form, "expense");
     if (type === "income") this.saveMovement(form, "income");
     if (type === "auth") this.submitAuth(form);
@@ -1686,10 +1702,12 @@ export class App {
   }
 
   handleChange(event) {
+    if(ui22.onControlChange(this,event.target))return;
     if(event.target.matches("[data-variable]")){
       const el=event.target;
       const invalid=[...el.form.querySelectorAll("[data-money]")].find(field=>field.value&&!field.validity.valid);
       if(invalid){el.value=this.ui.guide.items[el.dataset.variable].variable?"variable":"fixed";invalid.reportValidity();return;}
+      this.ui.guide.edit=Number(el.dataset.variable);
       this.planRead(event.target.form);
       this.render();return;
     }
@@ -1760,7 +1778,7 @@ export class App {
       const ready=value>0&&fields.amount.validity.valid;
       label.textContent=ready?[fields.category.value||fields.newCategory.value||"Elegí categoría",fields.paymentMethod.value||"Elegí medio",!fields.date.value?"Elegí fecha":fields.date.value===todayISO()?"Hoy":formatDate(fields.date.value),"Editar"].join(" · "):"Cargar a mano";
       input.form.querySelector("[type=submit]").textContent=ready?"Guardar "+value.toLocaleString("es-AR",{style:"currency",currency:this.state.settings.currency,minimumFractionDigits:Number.isInteger(value)?0:2}):"Guardar gasto";
-      suggestBill(input.form,this.state);
+      if(!ui22.updateCredit(input.form,this.state.settings,input.name))suggestBill(input.form,this.state);
       if(input.name==="newCategory")input.form.elements.category.required=!input.value.trim();
     }
     if(event.target.form?.dataset.form==="plan-guide"){
@@ -1820,6 +1838,7 @@ export class App {
   }
 
   offerPlan(){
+    ui22.keepGoal(this);
     this.ui.checkSalary=false;
     this.trackPlan();
     this.ui.guide=null;
@@ -1876,6 +1895,7 @@ export class App {
   }
 
   signOut() {
+    this.drafts={};ui22.clearNotices();this.ui.billSeed=null;this.ui.billKey="";
     this.ui.guide=null;
     this.ui.weekAmount=undefined;
     this.pushMessage="";
@@ -1988,10 +2008,12 @@ export class App {
   }
 
   openModal(modal) {
+    if(modal)ui22.saveDraft(this);
     this.ui.modal = modal;
     this.ui.editingId = modal ? this.ui.editingId : null;
     if (modal) history.pushState({ view: this.ui.view, modal }, "", `#${this.ui.view}`);
     this.render();
+    ui22.restoreDraft(this);
   }
 
   startImport(){
@@ -2274,6 +2296,7 @@ export class App {
   }
 
   async persist(message) {
+    ui22.keepGoal(this);
     if(this.ui.cloudSession)return this.savePending(this.ui.cloudSession,message);
     this.toast(saveState(this.state).ok?message:"No se pudo guardar");
   }

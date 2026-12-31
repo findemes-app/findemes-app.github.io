@@ -1,29 +1,31 @@
-const CACHE_NAME = "findemes-v28";
+const CACHE_NAME = "findemes-v29";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
-  "main.js?v=21",
-  "App.js?v=21",
-  "finance.js?v=1",
-  "planTools.js?v=1",
-  "receipt.js?v=1",
-  "receiptReader.js?v=1",
-  "receiptParser.js?v=1",
+  "agenda.js?v=22",
+  "control.js?v=22",
+  "main.js?v=22",
+  "App.js?v=22",
+  "finance.js?v=22",
+  "planTools.js?v=22",
+  "receipt.js?v=22",
+  "receiptReader.js?v=22",
+  "receiptParser.js?v=22",
   "amounts.js?v=1",
   "cloud.js?v=15",
-  "styles.css?v=24",
+  "styles.css?v=25",
   "icons.js?v=15",
   "AuthPanel.js?v=15",
-  "Dashboard.js?v=21",
+  "Dashboard.js?v=22",
   "IndependentModePanel.js?v=21",
-  "AddExpenseModal.js?v=21",
-  "AddIncomeModal.js?v=21",
+  "AddExpenseModal.js?v=22",
+  "AddIncomeModal.js?v=22",
   "MovementsList.js?v=15",
-  "BudgetPanel.js?v=15",
-  "PredictionPanel.js?v=21",
+  "BudgetPanel.js?v=22",
+  "PredictionPanel.js?v=22",
   "MonthlyHistoryPanel.js?v=21",
-  "CalculatorModal.js?v=16",
+  "CalculatorModal.js?v=22",
   "SettingsPanel.js?v=15",
   "CategoryManager.js?v=15",
   "RecurringExpensesPanel.js?v=15",
@@ -31,8 +33,8 @@ const APP_SHELL = [
   "storage.js?v=15",
   "dateUtils.js?v=15",
   "calculations.js?v=21",
-  "prediction.js?v=21",
-  "budgetUtils.js?v=15",
+  "prediction.js?v=22",
+  "budgetUtils.js?v=22",
   "independentMode.js?v=21",
   "./fd-192.png",
   "./fd-512.png",
@@ -307,13 +309,54 @@ function messageFor({date,hour,mood,kind}){
     saving:"Bajaron tus gastos puntuales esta semana. ¿Apartamos la diferencia?"
   })[kind]||"Tenés una novedad en tu resumen. Abrí Fin de Mes para verla.";
 }
+
+// Adapt an existing push instead of scheduling extra messages or using timers.
+const NOTICE_CACHE="fd-reminders-v1";
+self.addEventListener("message",e=>{
+  if(!e.data||typeof e.data!=="object"||!("agenda22" in e.data))return;
+  e.waitUntil((async()=>{
+    if(!e.data.agenda22){await caches.delete(NOTICE_CACHE);return;}
+    const cache=await caches.open(NOTICE_CACHE);
+    await cache.put("./__reminders",new Response(JSON.stringify(e.data.agenda22)));
+  })());
+});
+async function reminder22(info){
+  const cache=await caches.open(NOTICE_CACHE);
+  const data=await (await cache.match("./__reminders"))?.json();
+  if(!data)return;
+  const date=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Argentina/Buenos_Aires"}).format(new Date());
+  const sent=await (await cache.match("./__last"))?.json()||{};
+  const list=data.notices?.[date]||[];
+  const messages={near:"Tu sueldo está en tiempo de descuento. Cuidá la reserva.",risk:"Se vienen pagos que podrían tocar tu reserva. Revisá Mi mes.",
+    used:"Empezaste a usar tu reserva. Mirá cuánto queda.",half:"Tu reserva pidió un tiempo. Ya usaste la mitad o más."};
+  const key=data.cycle+":"+data.alert;
+  let body;
+  if(list.length&&sent.date!==date){
+    const item=list[0],when=item.advance?"Mañana":"Hoy";
+    body=list.length>1?"Tenés "+list.length+" vencimientos próximos. Revisá las fechas en Mi mes.":
+      item.approx?"Por estas fechas suele vencer "+item.subject+". ¿Ya te llegó la factura?":
+      when+" vence "+item.subject+". "+(item.advance?"No te duermas.":"¿Ya pagaste?");
+    sent.date=date;
+  }else if(!data.quiet&&data.alert&&sent.key!==key&&data.asOf===date){
+    body=messages[data.alert];sent.key=key;
+  }else if(info.kind==="due"){
+    body="¿Cómo viene tu mes? Revisá tus próximos pagos.";
+  }
+  if(body){
+    await cache.put("./__last",new Response(JSON.stringify(sent)));
+    return body;
+  }
+}
 self.addEventListener("push",event=>{
   let info={};
   try{info=event.data?.json()||{};}catch{}
-  const view=info.kind==="promo"?"radar":info.kind==="due"?"month":info.hour===18?"movements":"dashboard";
-  event.waitUntil(self.registration.showNotification("Fin de Mes",{
-    body:messageFor(info),data:{view},tag:"fd-"+(info.hour||9),icon:"./fd-192.png"
-  }));
+  event.waitUntil((async()=>{
+    const special=await reminder22(info).catch(()=>null);
+    const view=special?"month":info.kind==="promo"?"radar":info.kind==="due"?"month":info.hour===18?"movements":"dashboard";
+    await self.registration.showNotification("Fin de Mes",{
+      body:special||messageFor(info),data:{view},tag:"fd-"+(info.hour||9),icon:"./fd-192.png"
+    });
+  })());
 });
 self.addEventListener("notificationclick",event=>{
   event.notification.close();

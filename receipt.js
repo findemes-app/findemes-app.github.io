@@ -1,15 +1,13 @@
 import {amountValue,setAmount} from "./amounts.js?v=1";
 import {todayISO} from "./dateUtils.js?v=15";
-import {icon} from "./icons.js?v=15";
 
-const camera='<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5h4l2-3h6l2 3h4a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7.5a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="4"/></svg>';
 const controls=()=>
   '<style>'+
   '.fd-scan{display:grid;gap:8px;color:var(--text);font-size:.91rem;min-width:0}'+
   '.fd-scan [hidden],.fd-scan :is([data-message],[data-possible],[data-options]):empty,.fd-scan input[type=file],'+
   '[data-scan-state=busy]>:not(.fd-scan),[data-scan-state=review]>label,[data-scan-state=review]>[data-fields]>summary{display:none!important}'+
   '.fd-scan button.ghost-btn{color:var(--primary);background:var(--surface-soft);padding:5px 7px;min-height:45px;font-size:.91rem}'+
-  '.fd-scan .fd-pickers{display:grid;gap:9px;grid-template-columns:repeat(2,minmax(0,1fr))}'+
+  '.fd-scan .fd-pickers{display:grid;gap:9px;grid-template-columns:repeat(3,minmax(0,1fr))}'+
   '.fd-scan .fd-row{display:flex;align-items:center;gap:9px;flex-wrap:wrap;justify-content:flex-start}'+
   '.fd-scan .fd-link{color:var(--primary);background:none;padding:6px 2px;font-size:.88rem;font-weight:700;min-height:40px}'+
   '.fd-scan .fd-preview{display:block;max-width:100%;max-height:55vh;object-fit:contain;margin:auto}'+
@@ -29,10 +27,10 @@ const controls=()=>
   '[data-scan-state=review] input[name=amount]{font-size:1.4rem;font-weight:700;letter-spacing:-.02em}'+
   '</style>'+
   '<div class="fd-pickers">'+
-  '<button type="button" class="ghost-btn" data-camera>'+camera+'Sacar foto</button>'+
-  '<button type="button" class="ghost-btn" data-file>'+icon("upload")+'Subir archivo</button></div>'+
+  '<button type="button" class="ghost-btn" data-camera>Foto</button>'+
+  '<button type="button" class="ghost-btn" data-file>Imagen</button><button type="button" class="ghost-btn" data-pdf>PDF</button></div>'+
   '<input type="file" hidden data-lens accept="image/*" capture="environment" aria-label="Sacar foto del comprobante">'+
-  '<input type="file" hidden data-upload accept="image/*,application/pdf,.heic,.heif,.pdf" aria-label="Elegir imagen o PDF">'+
+  '<input type="file" hidden data-upload accept="image/*,.heic,.heif" aria-label="Elegir imagen"><input type="file" hidden data-doc accept="application/pdf,.pdf" aria-label="Importar PDF">'+
   '<div data-progress role="status" hidden><span></span><button type="button" class="fd-link" data-cancel>Cancelar</button></div>'+
   '<div data-review hidden><div class="fd-row">'+
   '<button type="button" class="fd-link" data-view aria-expanded="false">Ver original</button>'+
@@ -41,6 +39,7 @@ const controls=()=>
   '<div data-pages class="fd-row" hidden><button type="button" class="ghost-btn" data-prev aria-label="Página anterior">‹</button>'+
   '<span></span><button type="button" class="ghost-btn" data-next aria-label="Página siguiente">›</button></div>'+
   '<img class="fd-preview" hidden alt="Comprobante elegido"></div>'+
+  '<button type="button" class="ghost-btn" data-action="seed-bill" hidden>Agendar factura sin pagar</button>'+
   '<div data-message role="status"></div><div data-options class="fd-row"></div><div data-possible role="alert"></div>';
 
 export function setupReceipt(root,state){
@@ -83,7 +82,7 @@ export function setupReceipt(root,state){
     stop();source=null;page=1;turn=0;
     image.removeAttribute("src");
     options.replaceChildren();message.textContent=possible.textContent="";
-    mode("idle");
+    mode("idle");el('[data-action=seed-bill]').hidden=true;
     if(draft){
       for(const [key,value] of Object.entries(draft.values))f[key].value=value;
       f.paymentMethod.options[0].textContent=draft.prompt;
@@ -102,7 +101,7 @@ export function setupReceipt(root,state){
       open:fields.open,more:fields.querySelector("details").open,error:f.amount.validity.customError?f.amount.validationMessage:"",
       hint:form.querySelector("[data-quick-status]").textContent};
   }
-  function review({result,thumb,pdf,pages}){
+  function review({result,thumb,pdf,pages,fields:metadata}){
     if(result.blocked){restore();message.textContent=result.reason;return;}
     if(!draft)remember();
     mode("review");
@@ -116,10 +115,14 @@ export function setupReceipt(root,state){
     f.recurringEnabled.checked=false;f.frequency.value="monthly";
     f.category.required=true;
     f.category.value=result.category;f.description.value=result.description;
+    const seed=el("[data-action=seed-bill]");
+    seed.hidden=!(metadata?.service||metadata?.due||result.category==="Servicios"||result.category==="Impuestos");
+    seed.dataset.due=metadata?.due||"";
+    if(metadata?.service)f.description.value=metadata.name;
     f.paymentMethod.options[0].textContent="Elegí medio";
     f.paymentMethod.value=result.method;f.date.value=result.date;
     fields.open=true;fields.querySelector("details").open=false;
-    message.textContent=result.reason;
+    message.textContent=!result.date?"Confirmá la fecha del gasto. "+(result.reason||""):result.reason;
     setAmount(f.amount,result.cents?result.cents/100:"");
     refresh();
     for(const cents of result.options){
@@ -141,7 +144,7 @@ export function setupReceipt(root,state){
     mode("busy");report("Abriendo comprobante…");
     let ReadError;
     try{
-      const reader=await import("./receiptReader.js?v=1");
+      const reader=await import("./receiptReader.js?v=22");
       ReadError=reader.ReadError;
       if(!valid())return;
       const data=await reader.readReceipt(file,{signal:ac.signal,report,page,turn,today:todayISO(),currency:state.settings.currency});
@@ -153,7 +156,7 @@ export function setupReceipt(root,state){
       if(controller===ac)controller=null;
     }
   }
-  for(const [button,selector] of [["[data-camera]","[data-lens]"],["[data-file]","[data-upload]"]]){
+  for(const [button,selector] of [["[data-camera]","[data-lens]"],["[data-file]","[data-upload]"],["[data-pdf]","[data-doc]"]]){
     const input=el(selector);
     el(button).onclick=()=>input.click();
     input.onchange=()=>{

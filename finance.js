@@ -84,7 +84,7 @@ export function savingsFor(movements,s,reference=new Date()){
     transferred+=centsOf(m.amount);
   const confirmed=covered+transferred;
   const remaining=Math.max(0,target-confirmed);
-  return {from,base,rate,target,confirmed,transferred,remaining,deposits,reserve:deposits+remaining};
+  return {from,base,rate,target,confirmed,transferred,remaining,deposits,covered,reserve:deposits+remaining};
 }
 
 export function receivables(movements,s,reference=new Date()){
