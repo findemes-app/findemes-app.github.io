@@ -1,29 +1,31 @@
-const CACHE_NAME = "findemes-v29";
+const CACHE_NAME = "findemes-v30";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
-  "agenda.js?v=22",
-  "control.js?v=22",
-  "main.js?v=22",
-  "App.js?v=22",
-  "finance.js?v=22",
-  "planTools.js?v=22",
+  "agenda.js?v=23",
+  "notebook.js?v=23",
+  "payments.js?v=23",
+  "control.js?v=23",
+  "main.js?v=23",
+  "App.js?v=23",
+  "finance.js?v=23",
+  "planTools.js?v=23",
   "receipt.js?v=22",
   "receiptReader.js?v=22",
   "receiptParser.js?v=22",
   "amounts.js?v=1",
   "cloud.js?v=15",
-  "styles.css?v=25",
+  "styles.css?v=26",
   "icons.js?v=15",
   "AuthPanel.js?v=15",
-  "Dashboard.js?v=22",
+  "Dashboard.js?v=23",
   "IndependentModePanel.js?v=21",
-  "AddExpenseModal.js?v=22",
-  "AddIncomeModal.js?v=22",
+  "AddExpenseModal.js?v=23",
+  "AddIncomeModal.js?v=23",
   "MovementsList.js?v=15",
-  "BudgetPanel.js?v=22",
-  "PredictionPanel.js?v=22",
+  "BudgetPanel.js?v=23",
+  "PredictionPanel.js?v=23",
   "MonthlyHistoryPanel.js?v=21",
   "CalculatorModal.js?v=22",
   "SettingsPanel.js?v=15",
@@ -33,8 +35,8 @@ const APP_SHELL = [
   "storage.js?v=15",
   "dateUtils.js?v=15",
   "calculations.js?v=21",
-  "prediction.js?v=22",
-  "budgetUtils.js?v=22",
+  "prediction.js?v=23",
+  "budgetUtils.js?v=23",
   "independentMode.js?v=21",
   "./fd-192.png",
   "./fd-512.png",
@@ -302,7 +304,7 @@ function messageFor({date,hour,mood,kind}){
     return pos>=32?humor[6+night][pos-32]:humor[3*night+([0,1,2].includes(mood)?mood:2)][pos];
   }
   return ({
-    due:"Hay pagos previstos para hoy o mañana. Revisá cuáles quedan pendientes.",
+    due:"Abrí Mi mes para ver tus pagos.",
     pulse:"Tu semana en números ya está lista. Mirá qué cambió.",
     promo:"Hay una promo para tu medio de pago. Revisá las condiciones antes de comprar.",
     pace:"Tus gastos puntuales subieron esta semana. Revisá los últimos movimientos.",
@@ -340,7 +342,7 @@ async function reminder22(info){
   }else if(!data.quiet&&data.alert&&sent.key!==key&&data.asOf===date){
     body=messages[data.alert];sent.key=key;
   }else if(info.kind==="due"){
-    body="¿Cómo viene tu mes? Revisá tus próximos pagos.";
+    body="¿Cómo viene tu mes? Tenés el resumen en Mi mes.";
   }
   if(body){
     await cache.put("./__last",new Response(JSON.stringify(sent)));
