@@ -1,17 +1,19 @@
-import * as notebook from "./notebook.js?v=23";
-import {applyPayment,detachPayment,book,compatibleBills} from "./payments.js?v=23";
-import * as ui22 from "./control.js?v=24";
+import * as advisor from "./advisor.js?v=25";
+import {confirmedPayment,validDate} from "./agenda.js?v=25";
+import * as notebook from "./notebook.js?v=25";
+import {applyPayment,detachPayment,book,compatibleBills} from "./payments.js?v=25";
+import * as ui22 from "./control.js?v=25";
 import {savingsFor, profileOf, isVariable, serviceKey, invoiceValue, centsOf, matchesService} from "./finance.js?v=23";
-import {profiles, collections, collect, registerGoal, invoiceFor, suggestBill} from "./planTools.js?v=23";
-import { setupReceipt } from "./receipt.js?v=22";
+import {profiles, collections, collect, registerGoal, invoiceFor, suggestBill} from "./planTools.js?v=25";
+import { setupReceipt } from "./receipt.js?v=25";
 import { amountValue, setupAmounts, setAmount } from "./amounts.js?v=1";
-import * as payCalendar from "./prediction.js?v=24";
-import { Dashboard, smallPurchases } from "./Dashboard.js?v=24";
-import * as expenseUI from "./AddExpenseModal.js?v=23";
-import { AddIncomeModal } from "./AddIncomeModal.js?v=23";
+import * as payCalendar from "./prediction.js?v=25";
+import { Dashboard, smallPurchases } from "./Dashboard.js?v=25";
+import * as expenseUI from "./AddExpenseModal.js?v=25";
+import { AddIncomeModal } from "./AddIncomeModal.js?v=25";
 import * as historyUI from "./MovementsList.js?v=15";
-import * as overview24 from "./overview.js?v=24";
-import { PredictionPanel } from "./PredictionPanel.js?v=23";
+import * as overview24 from "./overview.js?v=25";
+import { PredictionPanel } from "./PredictionPanel.js?v=25";
 import { SettingsPanel } from "./SettingsPanel.js?v=15";
 import { CalculatorModal, getCalculatorResult } from "./CalculatorModal.js?v=22";
 import { MonthlyHistoryPanel } from "./MonthlyHistoryPanel.js?v=21";
@@ -19,7 +21,7 @@ import { AuthPanel } from "./AuthPanel.js?v=15";
 import { IndependentModePanel } from "./IndependentModePanel.js?v=21";
 import { icon } from "./icons.js?v=15";
 import { getDashboardMetrics, money } from "./calculations.js?v=21";
-import { getPrediction, comparePurchase, installments, firstDue } from "./prediction.js?v=24";
+import { getPrediction, installments } from "./prediction.js?v=25";
 import { parseLocalDate, formatDate, todayISO } from "./dateUtils.js?v=15";
 import { exportCSV, exportJSON, loadState, normalizeState, resetState, saveState } from "./storage.js?v=15";
 import { normalizeIndependentMode } from "./independentMode.js?v=21";
@@ -101,12 +103,9 @@ export class App {
     window.setInterval(()=>this.retryPending(),60000);
     const token=loadCloudSession();
     if(token) this.restoreCloudSession(token);
-    document.title="Fin de Mes 2.4";
+    document.title="Fin de Mes 2.5";
     this.render();
     this.root.addEventListener("click", (event) => this.handleClick(event));
-    this.root.addEventListener("toggle",event=>{
-      if(event.target.id==="financing") event.target.querySelector("fieldset").disabled=!event.target.open;
-    },true);
     this.root.addEventListener("keydown",event=>{
       if(event.key==="Escape"&&["detail24","review24"].includes(this.ui.modal)){
         event.preventDefault();this.closeDetail();return;
@@ -144,9 +143,10 @@ export class App {
     this.trackPlan();
     ui22.saveDraft(this);
     const from=this.ui.view;
+    this.ui.toast="";
     this.ui.view = view;
     if(["overview","budget"].includes(view))this.ui.overviewTab="current";
-    if(view==="calendar"){this.ui.calOffset=0;this.ui.calDay="";}
+    if(view==="calendar"){this.ui.calOffset=0;this.ui.calDay="";this.ui.calList=false;}
     if(view==="month"){this.ui.bookTab="pending";this.ui.bookPeriod=null;}
     window.scrollTo(0,0);
     this.ui.modal = null;
@@ -219,7 +219,7 @@ export class App {
         </div>
         ${(this.ui.showAuth && !this.ui.localOnly)||this.ui.guide ? "" : this.renderBottomNav()}
         ${this.renderModal()}
-        ${this.ui.toast ? `<div class="toast" style="pointer-events:none">${this.ui.toast}</div>` : ""}
+        ${this.ui.toast ? `<div role="status" class="toast ${/^(Resumen guardado|Tarjeta guardada|Pago registrado|Compra registrada|Guardado)/.test(this.ui.toast)?"saved25":""}" style="pointer-events:none">${this.ui.toast}</div>` : ""}
       </main>
     `;
     setupAmounts(this.root);
@@ -485,56 +485,45 @@ export class App {
   }
 
   cardsPanel() {
-    const {settings, movements} = this.state;
-    const cards = settings.cards || [];
-    const rows = installments(settings, movements);
-    const pending = rows.filter(r => !r.paid);
-    const escape = s => String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll('"',"&quot;");
-    const fmt = cents => (cents/100).toLocaleString("es-AR",{style:"currency",currency:settings.currency});
-    const total = list => fmt(list.reduce((sum,r)=>sum+r.cents,0));
-    const months = [...new Set(pending.map(r=>r.date.slice(0,7)))];
-    return `
-      <div class="page-head"><h1>Tarjetas y cuotas</h1><button class="ghost-btn small" data-nav="month">Mi mes</button></div>
-      <div class="overview">
-        <section class="balance">
-          <span>Total pendiente</span><h1>${total(pending)}</h1>
-          <span>${pending.length ? (pending[0].date < todayISO() ? "Vencimiento atrasado" : "Próximo vencimiento") + " · " + formatDate(pending[0].date) + " · " + total(pending.filter(r=>r.date===pending[0].date)) : "Sin cuotas pendientes"}</span>
+    const {settings:s,movements}=this.state,cards=s.cards||[],rows=installments(s,movements);
+    const escape=v=>String(v||"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
+    const fmt=n=>money(n/100,s.currency);
+    const pending=rows.filter(r=>!r.paid&&!r.statement);
+    const months=[...new Set(pending.map(r=>r.date.slice(0,7)))];
+    const when=r=>confirmedPayment(r,s)?formatDate(r.date):parseLocalDate(r.date).toLocaleDateString("es-AR",{month:"long",year:"numeric"})+" · sin fecha";
+    return `<div class="page-head"><h1>Tarjetas</h1><button class="ghost-btn small" data-nav="month">Mi mes</button></div>
+      <div class="stack25">
+        <section class="fd-box book23">
+          ${cards.map((c,i)=>ui22.cardSummary(c,i,rows,s)).join("")}
+          ${ui22.cardForms({currency:s.currency},cards.length?-2:-1)}
         </section>
-        <section class="fd-box">
-          <h2>Mis tarjetas</h2>
-          ${cards.map((c,i)=>ui22.cardSummary(c,i,rows,settings)).join("")}
-          ${ui22.cardForms({},cards.length?-2:-1)}
-          ${cards.length?'<button class="ghost-btn" data-action="paid23">Ver pagos del mes</button>':""}
-        </section>
-        ${cards.length?`<details class="fd-box more23"><summary>Registrar compra</summary>
-          
+        ${cards.length?`<details class="fd-box more23"><summary>Registrar compra con tarjeta</summary>
           <form class="form-stack" data-form="plan">
             <label>Tarjeta<select name="card">${cards.map((c,i)=>`<option value="${i}">${escape(c.name+(c.last4?" · "+c.last4:""))}</option>`).join("")}</select></label>
             <label>Concepto<input required maxlength="46" name="label" placeholder="Heladera"></label>
-            <label>Importe total (incluí intereses si hay)<input type="number" name="total" min="0.01" step="0.01" required></label>
-            <label>Cuotas<input type="number" name="count" min="1" max="120" value="3" required></label>
+            <label>Total con intereses<input type="number" name="total" min="0.01" step="0.01" required></label>
+            <label>Cuotas<input type="number" name="count" min="1" max="120" value="1" required></label>
             <label>Fecha de compra<input type="date" name="purchase" required max="${todayISO()}" value="${todayISO()}"></label>
-            <label>Primer vencimiento<input type="date" name="first" required value="${firstDue(todayISO(),cards[0])}"></label>
-            
+            ${ui22.purchaseDates(todayISO(),cards[0])}
             <output aria-live="polite"></output>
             <button type="submit">Guardar compra</button>
           </form></details>`:""}
-        ${cards.length?`<section class="fd-box"><h2>Compromisos por mes</h2>
+        ${months.length?`<section class="fd-box book23"><h2>Fuera del resumen</h2>
           ${months.map(key=>{
             const group=pending.filter(r=>r.date.startsWith(key));
-            return `<details ${key===months[0]?"open":""}><summary>${parseLocalDate(key+"-01").toLocaleDateString("es-AR",{month:"long",year:"numeric"})} · <b>${total(group)}</b></summary>
-            ${group.map(r=>`<article style="border-top:1px solid var(--line);padding:14px 0">
-              <b>${r.statement?"Resumen":escape(r.plan.label)} · ${fmt(r.cents)}</b><br>
-              <span>${escape(cards.find(c=>c.id===r.plan.card)?.name)} · ${r.statement?"":r.number+"/"+r.plan.count+" · "}${formatDate(r.date)}</span>
-              <div class="fd-row"><button data-action="pay23" data-id="${escape(r.id)}" data-period="${r.date.slice(0,7)}">Registrar pago</button></div>
+            return `<details><summary>${parseLocalDate(key+"-01").toLocaleDateString("es-AR",{month:"long",year:"numeric"})} · <b>${fmt(group.reduce((n,r)=>n+r.cents,0))}</b></summary>
+            ${group.map(r=>`<article class="pay23">
+              <b>${escape(r.plan.label)} · ${fmt(r.cents)}</b>
+              <small>${escape(cards.find(c=>c.id===r.plan.card)?.name)} · ${r.number}/${r.plan.count} · ${when(r)}</small>
+              <button data-action="pay23" data-id="${escape(r.id)}" data-period="${key}">Marcar pagado</button>
             </article>`).join("")}</details>`;
-          }).join("") || "<p>Sin compromisos pendientes.</p>"}
-          </section>`:""}
-        ${settings.plans?.length?`<section class="fd-box outlook"><h2>Compras</h2>
-          ${(settings.plans||[]).map((plan,i)=>`<details><summary>${escape(plan.label)} · ${fmt(plan.cents)} · ${formatDate(plan.purchase)}</summary>
-          ${rows.filter(r=>r.plan===plan).map(r=>`<div class="fd-row"><span>${r.number}/${plan.count} · ${formatDate(r.date)} · ${fmt(r.cents)} · ${r.covered?"Incluida en resumen":r.paid?"Pagada":"Pendiente"}</span>
+          }).join("")}</section>`:""}
+        ${s.plans?.length?`<details class="fd-box outlook"><summary>Historial de compras</summary>
+          ${s.plans.map((plan,i)=>`<details><summary>${escape(plan.label)} · ${fmt(plan.cents)}</summary>
+          ${rows.filter(r=>r.plan===plan).map(r=>`<div class="fd-row"><span>${r.number}/${plan.count} · ${when(r)} · ${fmt(r.cents)} · ${r.covered?"Incluida en resumen":r.paid?"Pagada":"Pendiente"}</span>
           ${plan.settled?.includes(r.number-1)?`<button data-action="undo-card" data-index="${rows.indexOf(r)}">Reabrir</button>`:""}</div>`).join("")}
-          <button data-action="remove-plan" data-index="${i}">Quitar plan</button></details>`).join("")}</section>`:""}
+          <button data-action="remove-plan" data-index="${i}">Quitar plan</button></details>`).join("")}</details>`:""}
+        ${cards.length?'<button class="ghost-btn" data-action="paid23">Ver pagos del mes</button>':""}
       </div>`;
   }
 
@@ -545,11 +534,18 @@ export class App {
   recordCardPurchase(data,modal=false) {
     const cards=this.state.settings.cards||[];
     const c=cards[data.card], cents=Math.round(+data.total*100), count=+data.count;
-    if(!c||!Number.isInteger(count)||count<1||count>120||!data.label.trim() || !Number.isSafeInteger(cents) || cents<count || data.first<data.purchase){
+    const first=data.first||data.firstMonth+"-01";
+    const cycle=c?.cycles?.[first.slice(0,7)];
+    if(!validDate(data.purchase)||!validDate(first)||first.slice(0,7)<data.purchase.slice(0,7)||
+        data.first&&data.first<data.purchase||cycle&&(cycle.closing&&cycle.closing<data.purchase||cycle.dueDate<data.purchase))
+      return alert("Revisá en qué resumen entra la compra.");
+    if(data.first&&cycle&&data.first!==cycle.dueDate)return alert("El vencimiento de este resumen es el "+formatDate(cycle.dueDate)+". Revisá la fecha.");
+    if(cycle?.total&&!confirm("Ese resumen ya tiene un total. ¿La primera cuota está incluida?"))return;
+    if(!c||!Number.isInteger(count)||count<1||count>120||!data.label.trim() || !Number.isSafeInteger(cents) || cents<count ){
       return alert("Revisá el concepto, el monto y las fechas.");
     }
     const plan={id:crypto.randomUUID(),card:c.id,label:data.label.trim(),purchase:data.purchase,
-      first:data.first,day:c.due,count,cents,settled:[]};
+      first,day:Number(first.slice(-2)),confirmedFirst:!!data.first,count,cents,settled:[]};
     const plans=this.state.settings.plans||[];
     if(plans.some(p=>["card","label","purchase","count","cents"].every(k=>p[k]===plan[k])) &&
        !confirm("Ya hay una compra igual. ¿Agregar otra?")) return;
@@ -584,117 +580,8 @@ export class App {
     }
   }
 
-  purchasePanel() {
-    const cards = this.state.settings.cards || [];
-    const today = todayISO();
-    const initial = cards.length ? firstDue(today,cards[0]) : today;
-    const number = (label,name,min,step="0.01",value="") => `<label>${label}
-      <input name="${name}" type="number" inputmode="${step==="1"?"numeric":"decimal"}" required min="${min}" max="${name==="terms"?120:99999999999}" step="${step}" value="${value}" placeholder="0"></label>`;
-    return `<div class="page-head"><h1 style="font-size:clamp(1.35rem,5vw,2rem)">¿Me lo puedo comprar?</h1>
-      <button class="ghost-btn small" data-nav="dashboard">Inicio</button></div>
-      <div class="overview" style="width:min(100%,560px);margin:auto;grid-template-columns:minmax(0,1fr)">
-        <section class="fd-box">
-          <form class="form-stack" data-form="simulate">
-            ${number("¿Cuánto cuesta al contado?","cash","0.01")}
-            <div id="quick-answer" aria-live="polite"></div>
-            <details id="financing">
-            <summary style="padding:14px;cursor:pointer;font-weight:700;color:var(--primary);background:var(--surface-soft);border-radius:14px">Comparar con cuotas</summary>
-            <fieldset disabled style="display:grid;gap:14px;padding:16px 0 0;border:0;min-width:0;margin:0">
-            ${number("Total en cuotas, con intereses","financed","0.01")}
-            ${number("Cantidad de cuotas","terms","1","1",3)}
-            <label>Tarjeta<select name="source">
-              ${cards.map((c,i)=>`<option value="${i}">${String(c.name).replaceAll("&","&amp;").replaceAll("<","&lt;")}</option>`).join("")}
-              <option value="manual">Ingresar fecha manualmente</option>
-            </select></label>
-            <label>Primer vencimiento estimado<input type="date" name="first" required min="${today}" value="${initial}"></label>
-            
-            ${number("¿Cuánto te sobra por mes antes de pagar cuotas?","free","0")}
-            
-            <button type="submit" style="background:#076751;color:white;border-radius:14px;min-height:48px">Comparar opciones</button>
-            </fieldset>
-            <div id="comparison" style="display:grid;gap:12px;scroll-margin-top:85px" tabindex="-1" aria-live="polite"></div>
-            </details>
-          </form>
-        </section>
-      </div>`;
-  }
-
-  quickPurchase(form) {
-    const field=form.elements.cash;
-    const output=form.querySelector("#quick-answer");
-    if(!field.value || !field.validity.valid) {
-      output.innerHTML="<small>Ingresá un precio válido.</small>";
-      return;
-    }
-    const {settings,movements}=this.state;
-    if(!movements.length&&settings.monthPlan?.entries?.some(e=>e.type==="income")){output.innerHTML='<button type="button" data-action="fixed-open">Confirmar el sueldo para calcular →</button>';return;}
-    if(!movements.length){
-      output.innerHTML='<p>Falta tu saldo para hacer la cuenta.</p><button type="button" data-action="open-income">Registrar ingreso</button>';
-      return;
-    }
-    const p=getPrediction(movements,settings);
-    const window=this.margin();
-    if(window?.review||window?.pending){
-      output.innerHTML='<button type="button" data-action="fixed-open">Revisar el plan antes de calcular →</button>';return;
-    }
-    const balance=getDashboardMetrics(movements,settings).balance;
-    const remaining=balance-this.savingsPilot().reserved-(p.projected-p.accumulated);
-    const limited=window?window.purchaseLimited:p.budget>0 && p.difference<remaining;
-    const available=Math.round(100*(window?.purchase??(limited?p.difference:remaining)));
-    const delta=available-Math.round(Number(amountValue(field))*100);
-    const fmt=n=>(n/100).toLocaleString("es-AR",{style:"currency",currency:settings.currency,minimumFractionDigits:n%100?2:0});
-    const title=delta<0 ? "Te faltarían" : delta===0 ? "Llegás justo" : "Te quedarían";
-    output.innerHTML=`<div style="padding:22px;border-radius:18px;background:${delta<0?"#713332":"#075543"};color:white">
-      <b>${title}</b><div style="font-size:clamp(1.6rem,6vw,2.3rem);font-weight:750;margin:6px 0">${fmt(Math.abs(delta))}</div>
-      ${limited?(delta<0?"para no pasarte del presupuesto":"de tu presupuesto mensual"):window?.target?"hasta el "+formatDate(window.target)+(window.pace?", según tu ritmo de gasto":""):"hasta fin de mes"}
-      </div>
-      `;
-  }
-
-  compareForm(form) {
-    this.quickPurchase(form);
-    if(!form.querySelector("#financing").open) return;
-    const f=Object.fromEntries(new FormData(form));
-    const cents=n=>Math.round(Number(n)*100);
-    const card=this.state.settings.cards?.[f.source];
-    const result=this.root.querySelector("#comparison");
-    const cash=cents(f.cash), financed=cents(f.financed);
-    const moneyOf=n=>(n/100).toLocaleString("es-AR",{style:"currency",currency:this.state.settings.currency});
-    const label=r=>parseLocalDate(r.key+"-01").toLocaleDateString("es-AR",{month:"long",year:"numeric"});
-    let data;
-    try {
-      const margin=this.margin();
-      if(margin?.pending||margin?.review){result.textContent="Revisá primero el cobro y los pagos pendientes.";return;}
-      data=comparePurchase(this.state,{cashWindow:margin?cents(margin.purchase):undefined,target:margin?.target,reserved:this.savingsPilot().reserved,cash,financed,count:Number(f.terms),first:f.first,
-        day:card?.due || parseLocalDate(f.first).getDate(),free:cents(f.free)});
-    } catch(error) {
-      result.textContent=error.message;
-      result.focus();
-      return;
-    }
-    const {months,extra}=data;
-    const worst=k=>months.reduce((a,b)=>a[k]<=b[k]?a:b);
-    const a=worst("cash"), b=worst("credit");
-    const verdict=a.cash<0 && b.credit<0 ? "Hay déficit con ambas opciones" :
-      a.cash<0 ? "En cuotas llegás. Al contado te faltaría plata." :
-      b.credit<0 ? "Al contado llegás. En cuotas te faltaría plata." : "Ambas opciones entran en tu margen";
-    const verdictLine=(title,r,k)=>`<div><b>${title}</b><br>
-      <span>${label(r)} · ${r[k]<0?"Faltarían":"Quedarían"} ${moneyOf(Math.abs(r[k]))}</span></div>`;
-    result.innerHTML=`<h2>${verdict}</h2>
-      <p>${extra===0?"El precio total es el mismo.": "En cuotas pagarías "+moneyOf(Math.abs(extra))+(extra>0?" más.":" menos.")}</p>
-      <details><summary style="cursor:pointer">Ver detalle mes a mes</summary><p>Menor margen en cada opción</p>
-      ${verdictLine("Contado",a,"cash")}${verdictLine("Cuotas",b,"credit")}
-      
-      <h2>Margen por mes</h2>
-      ${months.map(r=>`<article style="border-top:1px solid var(--line);padding-top:12px">
-        <strong>${label(r)}</strong><br><small>Cuotas previas: ${moneyOf(r.existing)}</small><br>
-        <small>${r.payment?formatDate(r.payment.date)+" · cuota "+r.payment.number+" de "+f.terms+" · "+moneyOf(r.payment.cents):"Sin cuota nueva"}</small>
-        <div class="fd-pair">${["cash","credit"].map(k=>`<div><span>${k==="cash"?"Contado":"Cuotas"}</span><strong class="${r[k]<0?"over":""}">${moneyOf(r[k])}</strong></div>`).join("")}</div>
-      </article>`).join("")}
-      </details>`;
-    result.focus({preventScroll:true});
-    result.scrollIntoView({block:"start"});
-  }
+  purchasePanel() { return advisor.panel(); }
+  quickPurchase(form) { advisor.update(form,this.state); }
 
   modoDirectory(today,live) {
     const key="findemes-modo-public-v1";
@@ -944,7 +831,7 @@ export class App {
     const mid=Math.floor(sample.length/2);
     const typical=settings.currency==="ARS" && sample.length>=3 ?
       Math.round((sample[mid]+sample[Math.floor((sample.length-1)/2)])/2) : 0;
-    const due=installments(settings,movements).filter(r=>!r.paid && r.date<=end);
+    const due=installments(settings,movements).filter(r=>!r.paid&&confirmedPayment(r,settings)&&r.date<=end);
     const receipts=shops.filter(m=>m.date>=offset(-6)).sort((a,b)=>b.date.localeCompare(a.date));
     const saved=m=>{
       const n=settings.pilotSavings?.[m.id];
@@ -1366,7 +1253,7 @@ export class App {
 
   renderView(viewState) {
     if(this.ui.guide) return this.planGuide();
-    if(this.ui.view==="calendar")return ui22.agenda(viewState,this.ui.calOffset||0,this.ui.calDay);
+    if(this.ui.view==="calendar")return ui22.agenda(viewState,this.ui.calOffset||0,this.ui.calDay,this.ui.calList);
     if(this.ui.view==="services")return notebook.servicesView(this);
     if(this.ui.view==="month")return notebook.monthView(this);
     if(this.ui.view==="bill")return ui22.billView(this);
@@ -1500,6 +1387,10 @@ export class App {
 
     const action = button.dataset.action;
     if (!action) return;
+    if(action==="mode25"){
+      button.form.elements.payMode.value=button.dataset.mode;
+      return this.quickPurchase(button.form);
+    }
     if(action==="close-modal"&&["detail24","review24"].includes(this.ui.modal))return this.closeDetail();
     if(overview24.click(this,button))return;
     if(notebook.click(this,button))return;
@@ -1624,7 +1515,7 @@ export class App {
       if(!n) delete pilotSavings[m.id];
       return this.updateSettings({pilotSavings},"Ahorro actualizado");
     }
-    if (type === "simulate") return this.compareForm(form);
+    if (type === "simulate") return this.quickPurchase(form);
     if (type === "plan") return this.saveCardForm(form);
     if (type === "expense") this.saveMovement(form, "expense");
     if (type === "income") this.saveMovement(form, "income");
@@ -1675,13 +1566,9 @@ export class App {
       return;
     }
     const target = event.target;
-    if (target.form?.dataset.form==="simulate" && target.name==="source") {
-      const card=this.state.settings.cards?.[target.value];
-      target.form.elements.first.value=card?firstDue(todayISO(),card):todayISO();
-    }
-    if (target.form?.dataset.form==="plan" && ["purchase","card"].includes(target.name)) {
+    if (target.form?.dataset.form==="plan" && ["purchase","card","first","firstMonth"].includes(target.name)) {
       const fields=target.form.elements;
-      if(fields.purchase.value) fields.first.value=firstDue(fields.purchase.value,this.state.settings.cards[fields.card.value]);
+      ui22.pickPeriod(target.form,fields.purchase.value,this.state.settings.cards[fields.card.value],target.name);
     }
     if (target.dataset.filter) {
       this.ui.filters[target.dataset.filter] = target.value;
@@ -1741,10 +1628,7 @@ export class App {
       target.form.querySelector("output").textContent = cents>=count && count>0 && count<=120 && Number.isInteger(count)
         ? "Primera cuota · " + (Math.ceil(cents/count)/100).toLocaleString("es-AR",{style:"currency",currency:this.state.settings.currency}) : "";
     }
-    if(target.form?.dataset.form==="simulate") {
-      if(target.name==="cash") this.quickPurchase(target.form);
-      this.root.querySelector("#comparison").textContent="";
-    }
+    if(target.form?.dataset.form==="simulate") this.quickPurchase(target.form);
     if (target.dataset.calc !== undefined) {
       this.ui.calculator[target.name] = target.dataset.money?amountValue(target):target.value;
       target.form.querySelector(".result-box strong").textContent=target.form.checkValidity()?
@@ -2054,7 +1938,7 @@ export class App {
   saveSettings(form) {
     const data = Object.fromEntries(new FormData(form));
     const {settings,movements}=this.state;
-    if(data.currency!==settings.currency&&(Object.keys(settings.receivables||{}).length||movements.length||settings.monthPlan||settings.salaryPlan||settings.plans?.length||settings.monthlyBudget||Object.keys(settings.categoryBudgets||{}).length||Object.keys(settings.pilotDeposits||{}).length||Object.entries(settings.independentMode||{}).some(([key,v])=>key!=="attendanceRate"&&v>0))){
+    if(data.currency!==settings.currency&&(settings.cards?.length||Object.keys(settings.receivables||{}).length||movements.length||settings.monthPlan||settings.salaryPlan||settings.plans?.length||settings.monthlyBudget||Object.keys(settings.categoryBudgets||{}).length||Object.keys(settings.pilotDeposits||{}).length||Object.entries(settings.independentMode||{}).some(([key,v])=>key!=="attendanceRate"&&v>0))){
       form.elements.currency.value=settings.currency;
       alert("Ya tenés datos en "+settings.currency+". Cambiar la moneda alteraría los importes.");
       return;
