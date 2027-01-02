@@ -1,10 +1,10 @@
-import {reviewButton} from "./overview.js?v=24";
-import {savingsBox,upcoming} from "./control.js?v=24";
+import {reviewButton} from "./overview.js?v=25";
+import {savingsBox,upcoming} from "./control.js?v=25";
 import {profileOf,receivables} from "./finance.js?v=23";
-import * as payCalendar from "./prediction.js?v=24";
+import * as payCalendar from "./prediction.js?v=25";
 import { icon } from "./icons.js?v=15";
 import { money, expensesByCategory, dailyExpenseEvolution } from "./calculations.js?v=21";
-import { getPrediction, monthlyPlan, installments } from "./prediction.js?v=24";
+import { getPrediction, monthlyPlan, installments } from "./prediction.js?v=25";
 import { barList, lineChart } from "./charts.js?v=15";
 
 import { toISODate, formatDate, parseLocalDate } from "./dateUtils.js?v=15";
@@ -136,6 +136,7 @@ export const Dashboard = ({ state, extraReserve=0, highlight="" }) => {
   const flexible=profileOf(settings)!=="salary";
   const dueIncome=receivables(movements,settings);
   const outstanding=dueIncome.reduce((n,r)=>n+r.cents,0)/100;
+  const needsCard=forecast.missingCards?.length>0;
   const activePay=p.planRows.find(e=>e.type==="income"&&!e.done);
   const action=activePay&&!activePay.possible?"salary-paid":"fixed-open";
   if(!state.showReport){
@@ -145,7 +146,7 @@ export const Dashboard = ({ state, extraReserve=0, highlight="" }) => {
       const check=forecast.review||activePay?.possible;
       const task=check?"fixed-open":forecast.noPlan?"open-income":action;
       const note=forecast.unpriced?.length?"Falta estimar un gasto":forecast.unknown?.length?"Falta una fecha de vencimiento":check?"¿Ya registraste este pago?":forecast.noPlan?"Registrar mi sueldo":"¿Ya cobraste? · Confirmar sueldo";
-      highlight=`<button data-action="${task}" class="fd-invite">${note} →</button>`;
+      highlight=needsCard?`<button data-nav="cards" class="fd-invite">Completá el importe del resumen →</button>`:`<button data-action="${task}" class="fd-invite">${note} →</button>`;
     }else if(outstanding&&!/fixed-open/.test(highlight)){
       highlight=`<button class="fd-invite" data-nav="collections">Por cobrar · ${cash(outstanding)} →</button>`;
     }else if(forecast.target&&!/fixed-open|data-action="push"/.test(highlight)&&(forecast.short||(!highlight&&forecast.pace)))highlight=payCard(forecast,cash,false);
@@ -174,7 +175,7 @@ export const Dashboard = ({ state, extraReserve=0, highlight="" }) => {
         <svg viewBox="0 0 380 186" preserveAspectRatio="none" aria-hidden="true" class="fd-waves">${waves}</svg>
         <div class="fd-row"><span>${label}</span><button data-action="detail24">Ver detalle ›</button></div>
         <h1 style="--digits:${cash(Math.abs(amount)).length}">${cash(unknown?amount:Math.abs(amount))}</h1>
-        <button data-action="${unknown?(forecast.noPlan?"open-income":"fixed-open"):"detail24"}" class="fd-row" style="border:0;border-radius:0;background:transparent;width:100%;color:white;border-top:1px solid #ffffff38;padding:13px 0 0;gap:8px;flex-wrap:wrap;text-align:left">
+        <button ${needsCard?'data-nav="cards"':`data-action="${unknown?(forecast.noPlan?"open-income":"fixed-open"):"detail24"}"`} class="fd-row" style="border:0;border-radius:0;background:transparent;width:100%;color:white;border-top:1px solid #ffffff38;padding:13px 0 0;gap:8px;flex-wrap:wrap;text-align:left">
           <span>${unknown?"Disponible por confirmar":tag}</span><strong style="color:#d2ffad;font-size:1.15rem;letter-spacing:-.03em">${unknown?"Revisar":cash(daily)} ›</strong></button>
       </section>
       ${reviewButton(state,forecast)}
