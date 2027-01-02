@@ -1,4 +1,4 @@
-import {picker} from "./control.js?v=23";
+import {picker} from "./control.js?v=25";
 import { icon } from "./icons.js?v=15";
 import { todayISO } from "./dateUtils.js?v=15";
 
