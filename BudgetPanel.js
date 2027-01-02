@@ -1,6 +1,6 @@
 import { icon } from "./icons.js?v=15";
 import { money } from "./calculations.js?v=21";
-import { getBudgetSummary } from "./budgetUtils.js?v=23";
+import { getBudgetSummary } from "./budgetUtils.js?v=25";
 import { donut } from "./charts.js?v=15";
 
 export const BudgetPanel = ({ state }) => {
