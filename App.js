@@ -1,16 +1,16 @@
-import * as advisor from "./advisor.js?v=25";
+import * as advisor from "./advisor.js?v=251";
 import {confirmedPayment,validDate} from "./agenda.js?v=25";
 import * as notebook from "./notebook.js?v=25";
 import {applyPayment,detachPayment,book,compatibleBills} from "./payments.js?v=25";
-import * as ui22 from "./control.js?v=25";
+import * as ui22 from "./control.js?v=251";
 import {savingsFor, profileOf, isVariable, serviceKey, invoiceValue, centsOf, matchesService} from "./finance.js?v=23";
 import {profiles, collections, collect, registerGoal, invoiceFor, suggestBill} from "./planTools.js?v=25";
 import { setupReceipt } from "./receipt.js?v=25";
 import { amountValue, setupAmounts, setAmount } from "./amounts.js?v=1";
 import * as payCalendar from "./prediction.js?v=25";
-import { Dashboard, smallPurchases } from "./Dashboard.js?v=25";
-import * as expenseUI from "./AddExpenseModal.js?v=25";
-import { AddIncomeModal } from "./AddIncomeModal.js?v=25";
+import { Dashboard, smallPurchases } from "./Dashboard.js?v=251";
+import * as expenseUI from "./AddExpenseModal.js?v=251";
+import { AddIncomeModal } from "./AddIncomeModal.js?v=251";
 import * as historyUI from "./MovementsList.js?v=15";
 import * as overview24 from "./overview.js?v=25";
 import { PredictionPanel } from "./PredictionPanel.js?v=25";
@@ -97,13 +97,17 @@ export class App {
     window.addEventListener("focus",()=>{roll();this.refreshBenefits();});
     window.setInterval(()=>{if(!document.hidden&&this.root.querySelector("#benefit-status"))this.refreshBenefits();},60000);
     window.setInterval(roll,60000);
-    window.addEventListener("popstate", () => this.applyHistoryState());
+    window.addEventListener("popstate", () => {
+      const menu=this.root.querySelector("dialog.quick251[open]");
+      if(menu){menu.close();return;}
+      this.applyHistoryState();
+    });
     window.addEventListener("online",()=>this.retryPending());
     window.addEventListener("focus",()=>this.retryPending());
     window.setInterval(()=>this.retryPending(),60000);
     const token=loadCloudSession();
     if(token) this.restoreCloudSession(token);
-    document.title="Fin de Mes 2.5";
+    document.title="Fin de Mes 2.5.1";
     this.render();
     this.root.addEventListener("click", (event) => this.handleClick(event));
     this.root.addEventListener("keydown",event=>{
@@ -127,6 +131,7 @@ export class App {
   }
 
   applyHistoryState() {
+    if(this.ui.modal)ui22.saveDraft(this);
     this.ui.guide=null;
     if (this.ui.modal) {
       this.ui.modal = null;
@@ -150,7 +155,9 @@ export class App {
     if(view==="month"){this.ui.bookTab="pending";this.ui.bookPeriod=null;}
     window.scrollTo(0,0);
     this.ui.modal = null;
-    if (window.location.hash !== `#${view}`) {
+    if(history.state?.quick251){
+      history.replaceState({view,from}, "", `#${view}`);
+    }else if (window.location.hash !== `#${view}`) {
       history.pushState({ view,from }, "", `#${view}`);
     }
     this.render();
@@ -580,7 +587,7 @@ export class App {
     }
   }
 
-  purchasePanel() { return advisor.panel(); }
+  purchasePanel() { return advisor.panel(this.state); }
   quickPurchase(form) { advisor.update(form,this.state); }
 
   modoDirectory(today,live) {
@@ -1269,6 +1276,8 @@ export class App {
     if (this.ui.view === "prediction") return PredictionPanel({ state: {...viewState,margin:this.margin()} });
     if (this.ui.view === "history") return MonthlyHistoryPanel({ state: viewState });
     if (this.ui.view === "settings") return `<div class="fd-profile">
+      <button data-nav="movements">${icon("list")} Movimientos</button>
+      <button data-nav="radar">${icon("target")} Beneficios</button>
       <button data-action="plan-start">${icon("target")} Mi plan y tipo de ingreso</button>
       <button data-nav="collections">${icon("wallet")} Mis cobros</button>
       ${profileOf(viewState.settings)==="independent"?"":`<button data-action="payday-edit">${icon("repeat")} Fecha de cobro</button>`}
@@ -1297,18 +1306,33 @@ export class App {
   }
 
   renderBottomNav() {
-    const current=this.ui.view==="directory"?"radar":(["settings","movements","radar"].includes(this.ui.view)?this.ui.view:"dashboard");
+    const current=["calendar","bill","month","cards","services"].includes(this.ui.view)?"month":
+      ["overview","movements","analysis","history","budget","prediction"].includes(this.ui.view)?"overview":
+      this.ui.view==="settings"?"settings":this.ui.view==="dashboard"?"dashboard":"";
     const custom=path=>`<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
     const items=[
       ["dashboard",icon("home"),"Inicio"],
-      ["movements",icon("list"),"Movimientos"],
+      ["month",custom('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4m8-4v4M8 14h2m4 0h2m-8 3h2"/>'),"Mi mes"],
       null,
-      ["radar",custom('<path d="M3 11V4a1 1 0 0 1 1-1h7l10 10-8 8z"/><circle cx="8" cy="8" r="1"/>'),"Beneficios"],
+      ["overview",icon("chart"),"Historial"],
       ["settings",custom('<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/>'),"Perfil"]
+    ];
+    const actions=[
+      ['data-action="open-expense"',icon("minus"),"Registrar gasto"],
+      ['data-action="open-income"',icon("plus"),"Registrar ingreso"],
+      ['data-action="scan251"',custom('<path d="M3 8V4h5m8 0h5v4M3 16v4h5m8 0h5v-4M2 12h20"/>'),"Escanear ticket"],
+      ['data-action="add-bill"',icon("note"),"Cargar factura"],
+      ['data-nav="simulate"',icon("calculator"),"¿Me alcanza?"]
     ];
     return `<nav class="bottom-nav fd-dock" aria-label="Principal">${items.map(item=>item?
       `<button data-nav="${item[0]}" ${current===item[0]?'class="active" aria-current="page"':""}>${item[1]}<span>${item[2]}</span></button>`:
-      `<button class="fd-add" aria-label="Agregar gasto" data-action="open-expense">${icon("plus")}<span>Gasto</span></button>`).join("")}</nav>`;
+      `<button class="fd-add" aria-label="Acciones rápidas" aria-haspopup="dialog" data-action="quick251">${icon("plus")}</button>`).join("")}</nav>
+      <dialog class="quick251" aria-labelledby="quickTitle251">
+        <div class="quickBody251">
+          <div class="fd-row"><h2 id="quickTitle251">Acciones rápidas</h2><button class="icon-btn" aria-label="Cerrar" data-dismiss251>${icon("x")}</button></div>
+          ${actions.map(([attr,img,label])=>`<button ${attr}>${img}<span>${label}</span><span aria-hidden="true">›</span></button>`).join("")}
+        </div>
+      </dialog>`;
   }
 
   renderModal() {
@@ -1367,7 +1391,26 @@ export class App {
     else this.openModal(null);
   }
 
+  openQuickMenu(){
+    // Un diálogo nativo mantiene el foco y los borradores de la vista anterior.
+    const menu=this.root.querySelector("dialog.quick251");
+    if(!menu||menu.open)return;
+    history.pushState({quick251:true,view:this.ui.view},"",location.href);
+    menu.oncancel=e=>{e.preventDefault();history.back();};
+    menu.showModal();
+  }
+
   handleClick(event) {
+    const menu=event.target.closest("dialog.quick251");
+    if(menu){
+      if(event.target===menu||event.target.closest("[data-dismiss251]")){history.back();return;}
+      const choice=event.target.closest("button");
+      if(!choice)return;
+      if(choice.dataset.nav===this.ui.view||choice.dataset.action==="add-bill"&&this.ui.view==="bill"){
+        history.back();return;
+      }
+      menu.close();
+    }
     if(event.target.classList?.contains("shade24"))return this.closeDetail();
     const button = event.target.closest("button, [data-action], [data-nav], [data-filter-period]");
     if (!button) return;
@@ -1387,6 +1430,13 @@ export class App {
 
     const action = button.dataset.action;
     if (!action) return;
+    if(action==="quick251")return this.openQuickMenu();
+    if(action==="scan251"){
+      this.openModal("expense");
+      this.root.querySelector(".fd-scan [data-camera]")?.click();
+      return;
+    }
+    if(action==="close-modal"&&this.ui.modal===history.state?.modal&&history.state?.fromMenu)return history.back();
     if(action==="mode25"){
       button.form.elements.payMode.value=button.dataset.mode;
       return this.quickPurchase(button.form);
@@ -1528,6 +1578,7 @@ export class App {
   }
 
   handleChange(event) {
+    if(event.target.form?.dataset.form==="simulate")return this.quickPurchase(event.target.form);
     if(event.target.matches("[data-limit24]"))return overview24.chooseLimit(this.state,event.target);
     const handled=ui22.onControlChange(this,event.target);
     if(event.target.form?.dataset.form==="bill22")ui22.billStatus(event.target.form);
@@ -1628,7 +1679,10 @@ export class App {
       target.form.querySelector("output").textContent = cents>=count && count>0 && count<=120 && Number.isInteger(count)
         ? "Primera cuota · " + (Math.ceil(cents/count)/100).toLocaleString("es-AR",{style:"currency",currency:this.state.settings.currency}) : "";
     }
-    if(target.form?.dataset.form==="simulate") this.quickPurchase(target.form);
+    if(target.form?.dataset.form==="simulate"){
+      if(target.name==="starts")target.form.elements.dueOn.value="";
+      this.quickPurchase(target.form);
+    }
     if (target.dataset.calc !== undefined) {
       this.ui.calculator[target.name] = target.dataset.money?amountValue(target):target.value;
       target.form.querySelector(".result-box strong").textContent=target.form.checkValidity()?
@@ -1822,10 +1876,13 @@ export class App {
   }
 
   openModal(modal) {
-    if(modal)ui22.saveDraft(this);
+    if(modal||this.ui.modal)ui22.saveDraft(this);
     this.ui.modal = modal;
     this.ui.editingId = modal ? this.ui.editingId : null;
-    if (modal) history.pushState({ view: this.ui.view, modal }, "", `#${this.ui.view}`);
+    if (modal) {
+      const fromMenu=!!history.state?.quick251;
+      history[fromMenu?"replaceState":"pushState"]({view:this.ui.view,modal,fromMenu},"",`#${this.ui.view}`);
+    }
     this.render();
     ui22.restoreDraft(this);
   }

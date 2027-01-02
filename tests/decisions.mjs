@@ -7,7 +7,7 @@ import {book,applyPayment,detachPayment} from "../payments.js";
 import {receivables} from "../finance.js";
 import {onControlSubmit,syncNotices} from "../control.js";
 import {documentFields} from "../receiptParser.js";
-import {assess,panel} from "../advisor.js";
+import {assess,panel,suggestions} from "../advisor.js";
 
 const ref=new Date(2027,0,1,12),now="2027-01-01";
 const cycle={closing:"2026-12-23",dueDate:"2027-01-05",total:112100075};
@@ -42,7 +42,7 @@ test("Una cuota sin día se reserva, no se agenda. La fecha confirmada sustituye
 });
 test("Simular y pagar el resumen dejan el disponible intacto al centavo",()=>{
  const s=fixture(),copy=structuredClone(s);
- const r=assess(s,30000001,3,ref);
+ const r=assess(s,30000001,3,ref,'2027-01-15');
  assert.equal(r.first,10000001);assert.equal(r.left,106399924);assert.equal(r.after,36689);
  assert.equal(r.history,undefined);assert.deepEqual(s,copy);
  assert.ok(commit(s,100000));assert.equal(margin(s).free,1163999.25);
@@ -54,7 +54,7 @@ test("Simular y pagar el resumen dejan el disponible intacto al centavo",()=>{
  detachPayment(copy2,copy2.movements[0].id,false,now);
  assert.equal(book(copy2,"2027-01",now).pending.find(e=>e.kind==="card").cents,112000075);
 });
-test("El simulador no requiere tarjeta, fecha ni excedente. Protege el ahorro y respeta el presupuesto",()=>{
+test("Al contado no se requiere tarjeta, fecha ni excedente. Protege el ahorro y respeta el presupuesto",()=>{
  assert.doesNotMatch(panel(),/name="(?:free|first|source|card)"/);
  const s=fixture();s.settings.cards=[];
  const a=assess(s,230000000,1,ref);assert.equal(a.left,-1500000);assert.equal(a.reserve,60000000);assert.equal(a.after,0);
@@ -68,9 +68,9 @@ test("El historial usa el ciclo anterior y detecta un mes futuro muy cargado",()
  const s=fixture();
  s.movements.push({id:"plan-2026-11-inc",date:"2026-11-30",amount:3000000,description:"Sueldo",type:"income"});
  for(const d of [4,11,23])s.movements.push({id:"compra"+d,date:"2026-12-"+String(d).padStart(2,"0"),amount:200000,category:"Comida",type:"expense"});
- const a=assess(s,30000000,3,ref);assert.ok(a.history.worst>0);
+ const a=assess(s,30000000,3,ref,'2027-02');assert.ok(a.history.worst>0);
  s.settings.cards[0].cycles["2027-02"]={total:200000000,dueDate:"2027-02-09",closing:""};
- const b=assess(s,30000000,3,ref);
+ const b=assess(s,30000000,3,ref,'2027-02');
  assert.equal(b.peak.amount,200000000);assert.ok(b.history.worst<0);
  assert.equal(b.left,a.left);
 });
@@ -144,4 +144,64 @@ test("No mezclar USD y ARS ni recuperar datos de baja confianza",()=>{
  assert.equal(read([{text:"Total a pagar $ 500.000",quality:40}]).cents,null);
  assert.equal(read("Total a pagar $ 200.000","BRL").cents,null);
  assert.equal(read("Vto 31/02/27").due,"");
+});
+
+test("Sin vencimiento se informa la cuota, sin tocar saldo ni emitir recomendación",()=>{
+ const s=fixture(),copy=structuredClone(s),r=assess(s,24000000,3,ref);
+ assert.equal(r.need,"start");assert.equal(r.first,8000000);assert.equal(r.impact,undefined);
+ assert.equal(r.left,undefined);assert.equal(r.history,undefined);assert.deepEqual(s,copy);
+ for(const bad of ["2026-12","2026-12-30","2027-02-29","2027-13","2027-04-31","2027-01-00","2029-08-01","hoy"])
+   assert.equal(assess(s,24000000,3,ref,bad),null,bad);
+});
+test("El mes de cobro pide precisión. El mismo día inicia otro ciclo y advierte del débito",()=>{
+ const s=fixture(),f=margin(s),calc=start=>assess(s,24000000,3,ref,start);
+ assert.equal(f.target,"2027-01-30");assert.equal(calc("2027-01").need,"day");
+ assert.equal(calc("2027-01-29").impact,8000000);assert.equal(calc("2027-01-30").sameDay,true);
+ for(const day of ["2027-01-30","2027-01-31","2027-02","2027-03-07"]){
+   const r=calc(day);assert.equal(r.impact,0);assert.equal(r.left,116399925);assert.equal(r.before,r.after);
+ }
+});
+test("Primer pago diferido respeta el límite mensual, las fechas y el redondeo a centavos",()=>{
+ const s=fixture();s.settings.monthlyBudget=1200000;
+ const r=assess(s,30000001,3,ref,"2027-02");
+ assert.ok(!r.limited);assert.equal(r.after,r.before);
+ assert.deepEqual(r.schedule.map(q=>q.period),["2027-02","2027-03","2027-04"]);
+ assert.deepEqual(r.schedule.map(q=>q.cents),[10000001,10000000,10000000]);
+ const y=assess(s,100,3,ref,"2027-12-31");
+ assert.deepEqual(y.schedule.map(q=>q.period),["2027-12","2028-01","2028-02"]);
+ assert.equal(y.schedule.reduce((a,b)=>a+b.cents,0),100);
+});
+test("Un resumen sin total sólo impide evaluar los meses de la compra que lo incluyen",()=>{
+ const s=fixture();s.settings.cards[0].cycles["2027-04"]={total:0,dueDate:"2027-04-03"};
+ const a=assess(s,24000000,3,ref,"2027-01-19"),b=assess(s,24000000,3,ref,"2027-02");
+ assert.ok(!a.futureMissing);assert.ok(b.futureMissing);assert.equal(b.history,undefined);
+});
+test("Cuando el próximo cobro es el mes siguiente, importa el día de ese mes",()=>{
+ const s=fixture(),d=new Date(2027,0,30,12);
+ s.movements.push({id:"plan-2027-01-inc",date:"2027-01-30",type:"income",amount:3000000,description:"Sueldo"});
+ const calc=date=>assess(s,24000000,3,d,date);
+ assert.equal(calc("2027-02").need,"day");assert.equal(calc("2027-02-05").impact,8000000);
+ assert.equal(calc("2027-02-28").impact,0);assert.equal(calc("2027-01").impact,8000000);
+ assert.equal(calc("2027-01").possible,8000000);
+});
+test("Independiente y último día hábil respetan los cortes de Inicio",()=>{
+ const s=fixture();s.settings.monthPlan.entries[0].lastBusinessDay=true;
+ assert.equal(assess(s,24000000,3,ref,"2027-01-29").sameDay,true);
+ s.settings.incomeProfile="independent";
+ assert.equal(assess(s,24000000,3,ref,"2027-01").impact,8000000);
+ assert.equal(assess(s,24000000,3,ref,"2027-02").impact,0);
+});
+test("Las sugerencias requieren cierre y vencimiento válidos en el mismo resumen",()=>{
+ const c=card();assert.deepEqual(suggestions([c],now),[]);
+ c.cycles["2027-02"]={closing:"2027-01-23",dueDate:"2027-02-05",total:0};
+ assert.deepEqual(suggestions([c],now),[{due:"2027-02-05",label:"Visa Macro · 1234"}]);
+ assert.deepEqual(suggestions([c],"2027-01-23"),[]);
+ c.cycles["2027-02"].settled=true;assert.deepEqual(suggestions([c],now),[]);
+ c.cycles["2027-02"]={closing:"",dueDate:"2027-02-05",total:0};
+ assert.deepEqual(suggestions([c],now),[]);
+});
+test("Las cuotas terminadas no agrandan los compromisos futuros y una compra lejana sí los considera",()=>{
+ const s=fixture();s.settings.cards[0].cycles["2027-05"]={closing:"",dueDate:"2027-05-05",total:17000000};
+ assert.ok(!assess(s,24000000,3,ref,"2027-02").peak);
+ assert.equal(assess(s,24000000,3,ref,"2027-03").peak.amount,17000000);
 });

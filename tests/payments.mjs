@@ -246,14 +246,14 @@ test("El service worker guarda los módulos nuevos, los sirve sin red y los renu
     handler.fetch({request:new LocalRequest(file),respondWith:p=>result=p});
     return (await result).text();
   };
-  for(const path of ["advisor.js?v=25","statement.js?v=25","notebook.js?v=25","payments.js?v=25","styles.css?v=28","index.html"])
+  for(const path of ["advisor.js?v=251","statement.js?v=25","notebook.js?v=25","payments.js?v=25","styles.css?v=29","index.html"])
     assert.equal(await request(path),"guardado "+origin+"/"+path);
   online=true;assert.equal(await request("payments.js?v=25"),"renovado");
   online=false;assert.equal(await request("payments.js?v=25"),"renovado");
 });
 
 test("La actualización conserva el lector local y no retira la versión anterior si falla la instalación",async()=>{
-  const events={}, keys=new Set(["findemes-v31","fd-reader-v1","otra-app"]);
+  const events={}, keys=new Set(["findemes-v32","fd-reader-v1","otra-app"]);
   let fail=true,ready=false,claimed=false,task;
   const ctx={self:{skipWaiting(){ready=true;},clients:{claim(){claimed=true;}},
       addEventListener:(name,fn)=>events[name]=fn},
@@ -263,8 +263,29 @@ test("La actualización conserva el lector local y no retira la versión anterio
   vm.runInNewContext(readFileSync(new URL("../sw.js",import.meta.url),"utf8"),ctx);
   const run=name=>{events[name]({waitUntil:p=>task=p});return task;};
   await assert.rejects(run("install"),/Sin red/);
-  assert.ok(keys.has("findemes-v31")&&!ready&&!claimed);
-  fail=false;await run("install");assert.ok(ready&&keys.has("findemes-v31"));
+  assert.ok(keys.has("findemes-v32")&&!ready&&!claimed);
+  fail=false;await run("install");assert.ok(ready&&keys.has("findemes-v32"));
   await run("activate");assert.ok(claimed);
-  assert.deepEqual([...keys],["fd-reader-v1","otra-app","findemes-v32"]);
+  assert.deepEqual([...keys],["fd-reader-v1","otra-app","findemes-v33"]);
+});
+
+test("El banco de humor cubre cada posición sin repetir remates entre días ni usar los descartados",()=>{
+  const ctx={self:{addEventListener(){}},URL,Response,Request,Intl,Date};
+  vm.runInNewContext(readFileSync(new URL("../sw.js",import.meta.url),"utf8"),ctx);
+  const bank=vm.runInNewContext("humor",ctx);
+  assert.deepEqual(Array.from(bank,a=>a.length),[32,32,32,32,32,32,4,4]);
+  const days=new Map();
+  for(const [group,items] of bank.entries())for(const [i,text] of items.entries()){
+    assert.equal(typeof text,"string");
+    assert.ok(text.trim().length>=20&&text.length<=155,text);
+    const slot=group<6?Math.floor(group/3)*36+i:(group-6)*36+32+i;
+    if(days.has(text))assert.equal(days.get(text),slot);
+    days.set(text,slot);
+  }
+  const all=[...days.keys()].join("\n");
+  for(const excerpt of ["jueves porque tengo reintegro","Mi viejo me enseñó","abajo dice cuánto gasté","ocho meses","tu versión de junio",
+    "Mis gastos se enteraron","El viernes hago excepciones","vacaciones según el clima","tiene más constancia","qué lento pasa el mes",
+    "viajo al supermercado","varias empresas entran en crisis","tener gustos todos los días","me lo merezco","Mercado Libre aburrido","el restaurante por la comida","Hoy traje vianda"])
+    assert.ok(all.includes(excerpt),excerpt);
+  assert.doesNotMatch(all,/también me miraron|problemas de permanencia|son correspondencia|sueldo ejecutivo|mi relación más estable|por kilo y no|aument[oó] de sueldo/i);
 });

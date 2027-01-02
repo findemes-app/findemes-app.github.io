@@ -1,5 +1,5 @@
 import {reviewButton} from "./overview.js?v=25";
-import {savingsBox,upcoming} from "./control.js?v=25";
+import {savingsBox,upcoming} from "./control.js?v=251";
 import {profileOf,receivables} from "./finance.js?v=23";
 import * as payCalendar from "./prediction.js?v=25";
 import { icon } from "./icons.js?v=15";
@@ -168,28 +168,47 @@ export const Dashboard = ({ state, extraReserve=0, highlight="" }) => {
   const stat = (label, amount) => `<div><span>${label}</span><strong>${cash(amount)}</strong></div>`;
   if(!state.showReport){
     const recent=[...movements].sort((a,b)=>b.date.localeCompare(a.date)||String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,3);
-    const waves=Array.from({length:14},(_,i)=>`<path d="M${45+i*5} -24 Q${220-i*2} ${14+i*2} ${226+i*4} ${-17+i*5} T420 ${35+i*4}"/>`).join("");
+    // Evolución real del saldo registrado en los últimos 14 días, sin proyecciones.
+    const byDay=new Map();
+    for(const m of movements){
+      if(m.date>today)continue;
+      byDay.set(m.date,(byDay.get(m.date)||0)+(m.type==="expense"?-1:1)*Math.round(m.amount*100));
+    }
+    const points=[];
+    let balance=Math.round(forecast.recorded*100);
+    for(let i=0;i<14;i++){
+      const d=new Date();d.setDate(d.getDate()-i);
+      points.unshift(balance);
+      balance-=byDay.get(toISODate(d))||0;
+    }
+    const lo=Math.min(...points),hi=Math.max(...points);
+    const path=points.map((v,i)=>`${i?"L":"M"}${i*24} ${hi===lo?18:Math.round(32-28*(v-lo)/(hi-lo))}`).join(" ");
+    const graph=hi>lo&&new Set(points).size>=3?`<svg class="trend251" viewBox="0 0 312 40" preserveAspectRatio="none" role="img" aria-label="Saldo registrado · últimos 14 días">
+      <title>Saldo registrado · últimos 14 días</title>
+      <defs><linearGradient id="t251" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#9ff9b1" stop-opacity=".24"/><stop offset="1" stop-color="#9ff9b1" stop-opacity=".01"/></linearGradient></defs>
+      <path d="${path} L312 40H0Z" fill="url(#t251)"/><path d="${path}" stroke="#b0efb1" stroke-width="1.6" vector-effect="non-scaling-stroke" fill="none"/></svg>`:"";
+    const greeting=new Date().getHours()<12?"Buen día":new Date().getHours()<20?"Buenas tardes":"Buenas noches";
     const quick=(attr,name,label)=>`<button ${attr}><i>${icon(name)}</i>${label}</button>`;
     return `<div class="overview fd-home">
+      <div class="greet251"><b>${greeting}</b><span>${new Date().toLocaleDateString("es-AR",{weekday:"long",day:"numeric",month:"short"})}</span></div>
       <section class="balance fd-total">
-        <svg viewBox="0 0 380 186" preserveAspectRatio="none" aria-hidden="true" class="fd-waves">${waves}</svg>
+
         <div class="fd-row"><span>${label}</span><button data-action="detail24">Ver detalle ›</button></div>
-        <h1 style="--digits:${cash(Math.abs(amount)).length}">${cash(unknown?amount:Math.abs(amount))}</h1>
+        <h1 style="--digits:${cash(Math.abs(amount)).length}">${cash(unknown?amount:Math.abs(amount)).replace(/(,\d\d)$/,'<small>$1</small>')}</h1>
+        ${graph}
         <button ${needsCard?'data-nav="cards"':`data-action="${unknown?(forecast.noPlan?"open-income":"fixed-open"):"detail24"}"`} class="fd-row" style="border:0;border-radius:0;background:transparent;width:100%;color:white;border-top:1px solid #ffffff38;padding:13px 0 0;gap:8px;flex-wrap:wrap;text-align:left">
           <span>${unknown?"Disponible por confirmar":tag}</span><strong style="color:#d2ffad;font-size:1.15rem;letter-spacing:-.03em">${unknown?"Revisar":cash(daily)} ›</strong></button>
       </section>
       ${reviewButton(state,forecast)}
-      <button class="launch24" data-nav="overview"><i>${icon("chart")}</i>
-        <span><strong>¿Cómo vengo?</strong><small>Tu plata, sin chamuyo.</small></span><b aria-hidden="true">›</b></button>
       ${savingsBox(state,forecast)}
       <div class="fd-shortcuts">
-        ${flexible?quick('data-nav="collections"',"arrowDown","Mis cobros"):quick('data-action="open-income"',"arrowDown","Ingreso")}
-        ${quick('data-nav="simulate"',"target","¿Me alcanza?")}
+        ${quick('data-nav="simulate"',"calculator","¿Me alcanza?")}
         ${quick('data-nav="cards"',"wallet","Tarjetas")}
-        ${quick('data-nav="month"',"chart","Mi mes")}
+        ${quick('data-nav="radar"',"target","Beneficios")}
+        ${flexible?quick('data-nav="collections"',"arrowDown","Mis cobros"):quick('data-nav="overview"',"chart","¿Cómo vengo?")}
       </div>
+      ${upcoming(state,forecast.target)}
       ${highlight?`<div class="fd-feature">${highlight}</div>`:""}
-      ${upcoming(state)}
       <div class="fd-latest">
         <div class="fd-row"><h2>Movimientos</h2><button data-action="show-all">Ver todos ›</button></div>
         ${recent.map(m=>`<button class="fd-line ${m.type==="income"?"positive":""}" data-action="edit-movement" data-id="${safeText(m.id).replaceAll('"',"&quot;")}">
