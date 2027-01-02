@@ -1,31 +1,33 @@
-const CACHE_NAME = "findemes-v31";
+const CACHE_NAME = "findemes-v32";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
-  "agenda.js?v=23",
-  "notebook.js?v=23",
-  "payments.js?v=23",
-  "control.js?v=24",
-  "main.js?v=24",
-  "App.js?v=24",
+  "advisor.js?v=25",
+  "statement.js?v=25",
+  "agenda.js?v=25",
+  "notebook.js?v=25",
+  "payments.js?v=25",
+  "control.js?v=25",
+  "main.js?v=25",
+  "App.js?v=25",
   "finance.js?v=23",
-  "planTools.js?v=23",
-  "receipt.js?v=22",
-  "receiptReader.js?v=22",
-  "receiptParser.js?v=22",
+  "planTools.js?v=25",
+  "receipt.js?v=25",
+  "receiptReader.js?v=25",
+  "receiptParser.js?v=25",
   "amounts.js?v=1",
   "cloud.js?v=15",
-  "styles.css?v=27",
+  "styles.css?v=28",
   "icons.js?v=15",
   "AuthPanel.js?v=15",
-  "Dashboard.js?v=24",
+  "Dashboard.js?v=25",
   "IndependentModePanel.js?v=21",
-  "AddExpenseModal.js?v=23",
-  "AddIncomeModal.js?v=23",
+  "AddExpenseModal.js?v=25",
+  "AddIncomeModal.js?v=25",
   "MovementsList.js?v=15",
-  "BudgetPanel.js?v=23",
-  "PredictionPanel.js?v=23",
+  "BudgetPanel.js?v=25",
+  "PredictionPanel.js?v=25",
   "MonthlyHistoryPanel.js?v=21",
   "CalculatorModal.js?v=22",
   "SettingsPanel.js?v=15",
@@ -35,11 +37,9 @@ const APP_SHELL = [
   "storage.js?v=15",
   "dateUtils.js?v=15",
   "calculations.js?v=21",
-  "prediction.js?v=24",
-  "prediction.js?v=23",
-  "overview.js?v=24",
-  "control.js?v=23",
-  "budgetUtils.js?v=23",
+  "prediction.js?v=25",
+  "overview.js?v=25",
+  "budgetUtils.js?v=25",
   "independentMode.js?v=21",
   "./fd-192.png",
   "./fd-512.png",
@@ -331,14 +331,17 @@ async function reminder22(info){
   if(!data)return;
   const date=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Argentina/Buenos_Aires"}).format(new Date());
   const sent=await (await cache.match("./__last"))?.json()||{};
-  const list=data.notices?.[date]||[];
+  const all=data.notices?.[date]||[];
+  const dues=all.filter(item=>!item.refresh);
+  const list=dues.length?dues:all;
   const messages={near:"Tu sueldo está en tiempo de descuento. Cuidá la reserva.",risk:"Se vienen pagos que podrían tocar tu reserva. Revisá Mi mes.",
     used:"Empezaste a usar tu reserva. Mirá cuánto queda.",half:"Tu reserva pidió un tiempo. Ya usaste la mitad o más."};
   const key=data.cycle+":"+data.alert;
   let body;
   if(list.length&&sent.date!==date){
     const item=list[0],when=item.advance?"Mañana":"Hoy";
-    body=list.length>1?"Tenés "+list.length+" vencimientos próximos. Revisá las fechas en Mi mes.":
+    body=item.refresh?"¿Ya te llegó el resumen? Actualizá tu tarjeta en Mi mes.":
+      list.length>1?"Tenés "+list.length+" vencimientos próximos. Revisá las fechas en Mi mes.":
       item.approx?"Por estas fechas suele vencer "+item.subject+". ¿Ya te llegó la factura?":
       when+" vence "+item.subject+". "+(item.advance?"No te duermas.":"¿Ya pagaste?");
     sent.date=date;
