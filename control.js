@@ -42,8 +42,10 @@ function eventRow(e,s){
   const nav=["card","bill"].includes(e.kind)?`data-action="open-calendar23" data-period="${monthOf(e.date)}" data-day="${e.date}"`:e.kind==="close"?'data-nav="cards"' :e.kind==="income"&&profileOf(s)!=="salary"?'data-nav="collections"':'data-action="fixed-open"';
   return `<button class="event22" ${nav}>${icon(symbols[e.kind])}<span><b>${esc(e.label)}</b><small>${caption} · ${short(e.date)}${e.estimated?" · estimado":""}</small></span><b>${e.amount?fmt(e.amount,s):"›"}</b></button>`;
 }
-export function upcoming(state){
-  const items=events(state).filter(e=>["card","bill"].includes(e.kind)).slice(0,2);
+export function upcoming(state,target){
+  // En Inicio sólo se resumen los pagos del período visible. El calendario conserva los siguientes.
+  const end=target||dateIn(todayISO(),1,1);
+  const items=events(state).filter(e=>e.date<end&&["card","bill"].includes(e.kind)).slice(0,2);
   if(!items.length)return '<button class="open24" data-nav="calendar">Calendario de pagos ›</button>';
   return `<section class="fd-box dates22"><div class="fd-row"><h2>Próximos pagos</h2><button data-nav="calendar">Calendario ›</button></div>${items.map(e=>eventRow(e,state.settings)).join("")}</section>`;
 }
