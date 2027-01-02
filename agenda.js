@@ -61,18 +61,19 @@ export function protection(goal,recorded,free,history){
     percent:full?Math.round(100*remaining/full):0};
 }
 
-// Actual dates are keyed by statement month. Never move paid purchases when
-// a bank changes a cutoff. Estimates use the most recent day as a fallback.
+// Una fecha de otro ciclo nunca confirma la del banco para esta compra.
 export function dueForPurchase(date,c){
-  const cycles=Object.values(c.cycles||{}).filter(r=>r.closing&&r.dueDate);
-  const closingAt=i=>{
-    const base=dateIn(date,i,c.close);
-    return cycles.find(x=>monthOf(x.closing)===monthOf(base))?.closing||base;
-  };
-  const closing=closingAt(date>closingAt(0)?1:0);
-  const exact=cycles.find(r=>r.closing===closing);
-  if(exact)return exact.dueDate;
-  return dateIn(closing,dateIn(closing,0,c.due)>closing?0:1,c.due);
+  const cycles=Object.values(c?.cycles||{}).filter(v=>validDate(v.closing)&&validDate(v.dueDate));
+  const match=cycles.filter(v=>v.closing>=date&&v.closing<=dateIn(date,1,+date.slice(-2)))
+    .sort((a,b)=>a.closing.localeCompare(b.closing))[0];
+  return match?.dueDate||"";
+}
+export const confirmedPayment=(row,s)=>!!(row.statement||
+  s.cards?.find(c=>c.id===row.plan.card)?.cycles?.[monthOf(row.date)]?.dueDate||
+  row.number===1&&row.plan.confirmedFirst);
+export function needsStatement(card,today){
+  const last=Object.values(card.cycles||{}).sort((a,b)=>a.dueDate.localeCompare(b.dueDate)).at(-1);
+  return !last||monthOf(last.dueDate)<monthOf(today);
 }
 export const cardName=c=>c?c.name+(c.last4?" · "+c.last4:""):"Tarjeta";
 export function matchStatements(rows,settings,movements){
@@ -118,18 +119,18 @@ export function eventList(state,start,count,api){
   for(const r of api.receivables(ms,s,parseLocalDate(start)))push(r.date,r.label,"income",r.cents);
   const groups=new Map();
   for(const c of s.cards||[]){
-    for(let i=0;i<count;i++){
-      const at=dateIn(start,i,1);
-      const cycle=Object.values(c.cycles||{}).find(x=>monthOf(x.closing)===monthOf(at));
-      push(cycle?.closing||dateIn(at,0,c.close),cardName(c),"close",0,!cycle,false);
-      const info=c.cycles?.[monthOf(at)];
-      if(info&&!info.total&&!info.settled)groups.set(c.id+"-"+info.dueDate,{date:info.dueDate,c,cents:0,exact:true});
-    }
+    const cycles=Object.values(c.cycles||{});
+    const closes=new Set(cycles.map(v=>v.closing).filter(validDate));
+    if(validDate(c.nextClosing)&&!cycles.some(v=>v.closing&&monthOf(v.closing)===monthOf(c.nextClosing)))closes.add(c.nextClosing);
+    for(const closing of closes)push(closing,cardName(c),"close",0,false,false);
+    for(const v of cycles)if(v.dueDate&&!v.total&&!v.settled)
+      groups.set(c.id+"-"+v.dueDate,{date:v.dueDate,c,cents:0,exact:true});
   }
   for(const r of api.installments(s,ms).filter(r=>!r.paid)){
     const c=s.cards?.find(x=>x.id===r.plan.card);
+    if(!confirmedPayment(r,s))continue;
     const key=r.plan.card+"-"+r.date;
-    const group=groups.get(key)||{date:r.date,c,cents:0,exact:!!c?.cycles?.[monthOf(r.date)]};
+    const group=groups.get(key)||{date:r.date,c,cents:0,exact:true};
     group.cents+=r.cents;
     groups.set(key,group);
   }
