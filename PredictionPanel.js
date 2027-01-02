@@ -1,6 +1,6 @@
 import { icon } from "./icons.js?v=15";
 import { money } from "./calculations.js?v=21";
-import { getPrediction } from "./prediction.js?v=23";
+import { getPrediction } from "./prediction.js?v=25";
 
 
 export const PredictionPanel = ({ state }) => {

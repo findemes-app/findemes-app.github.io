@@ -223,7 +223,7 @@ test("El caché de la app cubre todos los módulos estáticos y dinámicos",()=>
     for(const [,ref] of src.matchAll(/(?:from\s*|import\s*\(\s*)["']\.\/([^"']+\.js\?v=\d+)["']/g))visit(ref);
   };
   for(const [,ref] of read("index.html").matchAll(/(?:href|src)="([^"]+\?v=\d+)"/g))visit(ref);
-  assert.ok(seen.has("notebook.js?v=23")&&seen.has("payments.js?v=23"));
+  assert.ok(seen.has("notebook.js?v=25")&&seen.has("payments.js?v=25"));
 });
 
 
@@ -246,8 +246,25 @@ test("El service worker guarda los módulos nuevos, los sirve sin red y los renu
     handler.fetch({request:new LocalRequest(file),respondWith:p=>result=p});
     return (await result).text();
   };
-  for(const path of ["notebook.js?v=23","payments.js?v=23","styles.css?v=27","index.html"])
+  for(const path of ["advisor.js?v=25","statement.js?v=25","notebook.js?v=25","payments.js?v=25","styles.css?v=28","index.html"])
     assert.equal(await request(path),"guardado "+origin+"/"+path);
-  online=true;assert.equal(await request("payments.js?v=23"),"renovado");
-  online=false;assert.equal(await request("payments.js?v=23"),"renovado");
+  online=true;assert.equal(await request("payments.js?v=25"),"renovado");
+  online=false;assert.equal(await request("payments.js?v=25"),"renovado");
+});
+
+test("La actualización conserva el lector local y no retira la versión anterior si falla la instalación",async()=>{
+  const events={}, keys=new Set(["findemes-v31","fd-reader-v1","otra-app"]);
+  let fail=true,ready=false,claimed=false,task;
+  const ctx={self:{skipWaiting(){ready=true;},clients:{claim(){claimed=true;}},
+      addEventListener:(name,fn)=>events[name]=fn},
+    caches:{keys:async()=>[...keys],delete:k=>keys.delete(k),
+      open:async k=>{keys.add(k);return {async addAll(){if(fail)throw Error("Sin red");}};}},
+    Request:class {},Intl,Date};
+  vm.runInNewContext(readFileSync(new URL("../sw.js",import.meta.url),"utf8"),ctx);
+  const run=name=>{events[name]({waitUntil:p=>task=p});return task;};
+  await assert.rejects(run("install"),/Sin red/);
+  assert.ok(keys.has("findemes-v31")&&!ready&&!claimed);
+  fail=false;await run("install");assert.ok(ready&&keys.has("findemes-v31"));
+  await run("activate");assert.ok(claimed);
+  assert.deepEqual([...keys],["fd-reader-v1","otra-app","findemes-v32"]);
 });

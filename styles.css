@@ -2099,3 +2099,54 @@ body:has(.shade24){overflow:hidden}
  .fd-app .fd-total .fd-row button[data-action=detail24]{padding-inline:7px}
  .fd-app .overview24 .fd-box{padding-inline:12px}
 }
+
+/* Fin de Mes 2.5 */
+.fd-app .stack25{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;width:min(100%,600px);margin-inline:auto}
+.fd-app .pair25{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.fd-app .stack25 :is(.form-stack,.editor25,.bank25,.more25){min-width:0;overflow-wrap:anywhere}
+.fd-app .bank25{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.fd-app .bank25 h2{font-size:1.13rem;letter-spacing:-.025em;margin:0}
+.fd-app .bank25 small,.fd-app .more25 small{display:block;color:var(--muted);line-height:1.4}
+.fd-app .bank25 .paid25{display:flex;align-items:center;gap:7px;color:var(--primary)}
+.fd-app .bank25 .paid25 svg{width:17px;height:17px}
+.fd-app .editor25>summary,.fd-app .more25>summary,.fd-app .stack25 summary{cursor:pointer;font-weight:650;list-style-position:inside;padding:12px 0;color:var(--primary)}
+.fd-app .editor25 .more25 label{display:grid;gap:6px;margin:10px 0}
+.fd-app .editor25 .form-stack{padding:8px 0 14px;gap:15px}
+.fd-app .editor25 .scan22{padding:12px;background:var(--surface-soft);border-radius:9px}
+.fd-app .editor25 .scan22 b{font-size:.86rem}
+.fd-app .stack25 :is(input,select),.fd-app .credit22 input{width:100%;max-width:100%;min-width:0;box-sizing:border-box;font-size:16px}
+.fd-app .stack25 input:is([type=checkbox],[type=radio]){width:20px;flex:none}
+.fd-app .stack25 input:is([type=date],[type=month]),.fd-app .credit22 input:is([type=date],[type=month]){appearance:none;min-height:46px}
+.fd-app .book23 .pair25 button[data-action=agenda25]{font-weight:650;background:transparent;color:var(--muted)}
+.fd-app .book23 .pair25 button[data-action=agenda25][aria-pressed=true]{background:var(--surface);color:var(--primary)}
+.fd-app .sum25,.fd-app .stamp25{margin:0;padding:12px;border-radius:8px;background:var(--surface-soft);color:var(--primary);font-size:.95rem}
+.fd-app .stamp25:first-letter{text-transform:uppercase}
+.fd-app .book23 .legend23{flex-wrap:wrap}
+.fd-app .advisor25 [hidden]{display:none!important}
+.fd-app .advisor25 #quick-answer{display:grid;gap:12px;min-width:0}
+.fd-app .advisor25 #quick-answer:empty{display:none}
+.fd-app .advisor25 input[name=cash]{font-size:1.65rem;font-weight:650;letter-spacing:-.035em;font-variant-numeric:tabular-nums}
+.fd-app .piece25{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.fd-app .piece25 strong{font-size:1.48rem;letter-spacing:-.045em;color:var(--primary)}
+.fd-app .verdict25 h2{margin:0 0 9px;font-size:1.1rem}
+.fd-app .verdict25 strong{display:block}
+.fd-app .verdict25.tight25{background:linear-gradient(120deg,#633321,#854524)}
+.fd-app .tight25 small{color:#fff2dc}
+.fd-app .daily25{padding:9px 0;gap:6px;flex-wrap:wrap}
+.fd-app .more25{line-height:1.45;font-size:.93rem}
+.fd-app .more25 small{margin-top:7px}
+.fd-app .quick25 button{padding:10px 4px}
+
+.fd-app .stack25 summary,.fd-app .more25>summary{list-style:none}
+.fd-app .stack25 summary::-webkit-details-marker,.fd-app .more25>summary::-webkit-details-marker{display:none}
+.fd-app .stack25 summary::after,.fd-app .more25>summary::after{content:"";float:right;border-right:2px solid currentColor;border-bottom:2px solid currentColor;width:7px;height:7px;transform:rotate(45deg);margin:4px 5px 0 8px}
+.fd-app .stack25 details[open]>summary::after,.fd-app .more25[open]>summary::after{transform:rotate(225deg);margin-top:8px}
+.fd-app .stack25 article.pay23 .pair23:first-child,.fd-app .book23 article.pay23:not(:has(details)) .pair23:first-child{padding-right:0}
+.fd-app .advisor25{padding:16px}
+.fd-app .stack25 .more23,.fd-app .stack25 .outlook{padding:8px 15px}
+.fd-app .stack25 .more23 form{padding:12px 0}
+.fd-app .toast.saved25{background:#064d3d;color:#fff;border-color:#064d3d;box-shadow:0 6px 12px #122b2414}
+.fd-app:has(.modal-shell) .toast.saved25{display:none}
+.fd-app .advisor25 .more25 small{max-width:42ch}
+.fd-app .book23 .grid22 em.income,.fd-app .book23 .legend23 em.income{background:#2abb84}
+.fd-app .book23 .grid22 em.paid,.fd-app .book23 .legend23 em.paid{background:#419deb}

@@ -144,7 +144,7 @@ export function setupReceipt(root,state){
     mode("busy");report("Abriendo comprobante…");
     let ReadError;
     try{
-      const reader=await import("./receiptReader.js?v=22");
+      const reader=await import("./receiptReader.js?v=25");
       ReadError=reader.ReadError;
       if(!valid())return;
       const data=await reader.readReceipt(file,{signal:ac.signal,report,page,turn,today:todayISO(),currency:state.settings.currency});

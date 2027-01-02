@@ -1,8 +1,8 @@
-import {dateIn,shift,monthOf} from "./agenda.js?v=23";
+import {dateIn,shift,monthOf} from "./agenda.js?v=25";
 import {centsOf,profileOf,normalizeLabel} from "./finance.js?v=23";
 import {parseLocalDate} from "./dateUtils.js?v=15";
 import {money,spending,sortByDateDesc} from "./calculations.js?v=21";
-import {getPrediction} from "./prediction.js?v=24";
+import {getPrediction} from "./prediction.js?v=25";
 import {amountValue,setAmount} from "./amounts.js?v=1";
 import {icon} from "./icons.js?v=15";
 
@@ -117,7 +117,7 @@ export function detail(state,f,review=false){
       ${reserve?pair("Ahorro reservado","− "+cash(reserve)):""}
       ${breakdown(state,f,review)}
       ${used&&!pending?pair("Reserva comprometida","+ "+cash(used)):""}
-      ${pending?`<button class="ghost-btn" data-action="${f.noPlan?"open-income":"fixed-open"}">${f.pending?"Revisar ingreso":"Revisar pagos"} ›</button>`:
+      ${f.missingCards?.length?'<button class="ghost-btn" data-nav="cards">Completá el resumen ›</button>':pending?`<button class="ghost-btn" data-action="${f.noPlan?"open-income":"fixed-open"}">${f.pending?"Revisar ingreso":"Revisar pagos"} ›</button>`:
         `<div class="result24">${pair(net<0?"Faltante":"Disponible",cash(Math.abs(net)))}</div>`}
       <button data-nav="month" class="open24">Ver pagos en Mi mes ›</button>
     </div></div>`;
@@ -196,6 +196,7 @@ export function overview(state,tab="current",edit=false,reference=new Date()){
       ${empty?"<h2>Todavía no hay movimientos</h2>":`<div>Ingresos menos gastos</div><strong>${cash(t.received-t.spent)}</strong>${insight}`}
     </section>
     ${present||!empty?history(state,f,t,cash,present):""}
+    ${present?`<div class="pair25 quick25"><button class="ghost-btn" data-nav="simulate">¿Me alcanza?</button><button class="ghost-btn" data-nav="calendar">Calendario</button></div>`:""}
     ${present?budgets(state,p,cash,edit):""}
     ${categories?`<section class="fd-box"><h2>¿En qué se fue?</h2>${categories}</section>`:""}
     ${tab==="year"&&!empty?yearRows(state,t,cash):""}

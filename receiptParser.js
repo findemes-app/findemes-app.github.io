@@ -1,3 +1,4 @@
+import {statementFields} from "./statement.js?v=25";
 // No inferir un total por el tamaño del número. Importes en centavos hasta el formulario.
 const fold = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/\s+/g," ").trim();
 const uniq = list => [...new Set(list)];
@@ -176,7 +177,7 @@ export function parseReceipt(input,today,currency="ARS"){
 export function documentFields(input,mode,today,currency="ARS"){
   const rows=asRows(input).filter(r=>r.quality>=50);
   const text=rows.map(r=>r.line).join("\n");
-  const receipt=parseReceipt(input,today,currency);
+  const receipt=mode==="card"?null:parseReceipt(input,today,currency);
   const findDate=re=>{
     const dates=[];
     for(let i=0;i<rows.length;i++){
@@ -207,21 +208,8 @@ export function documentFields(input,mode,today,currency="ARS"){
     for(const line of rows.map(r=>r.line)){
       for(const m of line.matchAll(/(?:[x•*]{3,}|terminada en|ultimos (?:4|cuatro)|\b(?:\d{4}[ -]?){3})\s*(\d{4})\b/g))ends.add(m[1]);
     }
-    const totals=[],quotas=[];
-    for(const {line} of rows){
-      if(/\b(minimo|anterior|parcial|cuota|vencido|interes|limite|subtotal|disponible|credito|a favor)\b/.test(line))continue;
-      if(!/\b(total a pagar|total del resumen|saldo (?:actual|del resumen|a pagar)|importe a pagar|total en pesos)\b/.test(line))continue;
-      const hits=amounts(line).filter(x=>!x.negative&&x.marked);
-      if(hits.length===1)totals.push(hits[0].cents);
-    }
-    for(const {line} of rows){
-      const m=line.match(/\b(?:cuota|c\.?)\s*(\d{1,2})\s*(?:\/|de)\s*(\d{1,2})\b/);
-      if(!m||+m[1]>+m[2]||!+m[1]||/usd|dolar|u\$s|us\$/.test(line))continue;
-      const hits=amounts(line).filter(x=>x.marked&&!x.negative);
-      if(hits.length===1)quotas.push({number:+m[1],count:+m[2],cents:hits[0].cents});
-    }
     return {name:title([brand,bank].filter(Boolean).join(" ")),last4:ends.size===1?[...ends][0]:"",
-      closing,due,cents:!receipt.foreign&&uniq(totals).length===1?totals[0]:null,quotas:receipt.foreign?[]:quotas.slice(0,25)};
+      ...statementFields(rows,currency,{calendar,amounts,readDate:line=>receiptDate([{line}],"2099-12-31")})};
   }
   const recipient=mode==="income"?safeLabel(/^(?:cliente|receptor|razon social del receptor|facturado a)\s*[:\-]?\s*/):
     safeLabel(/^(?:destinatario|beneficiario|transferido a)\s*[:\-]?\s*/);

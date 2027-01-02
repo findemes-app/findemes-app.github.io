@@ -1,10 +1,10 @@
-import * as overview24 from "./overview.js?v=24";
+import * as overview24 from "./overview.js?v=25";
 import {todayISO,toISODate,parseLocalDate,formatDate} from "./dateUtils.js?v=15";
-import {eventList,cardName,monthOf,dateIn,validDate,shift,protectionLog} from "./agenda.js?v=23";
-import {pendingRow,paidRow} from "./notebook.js?v=23";
-import {book,applyPayment,compatibleBills,planKey,previousBill} from "./payments.js?v=23";
+import {eventList,cardName,needsStatement,monthOf,dateIn,validDate,shift,protectionLog} from "./agenda.js?v=25";
+import {pendingRow,paidRow} from "./notebook.js?v=25";
+import {book,applyPayment,compatibleBills,planKey,previousBill} from "./payments.js?v=25";
 import {profileOf,isVariable,matchesService,invoiceValue,receivables,savingsFor} from "./finance.js?v=23";
-import {monthlyPlan,recurringLedger,installments,firstDue} from "./prediction.js?v=24";
+import {monthlyPlan,recurringLedger,installments,firstDue} from "./prediction.js?v=25";
 import {setAmount,amountValue} from "./amounts.js?v=1";
 import {money} from "./calculations.js?v=21";
 import {icon} from "./icons.js?v=15";
@@ -44,10 +44,10 @@ function eventRow(e,s){
 }
 export function upcoming(state){
   const items=events(state).filter(e=>["card","bill"].includes(e.kind)).slice(0,2);
-  if(!items.length)return "";
-  return `<section class="fd-box dates22"><div class="fd-row"><h2>Próximos pagos</h2><button data-nav="calendar">Ver todos ›</button></div>${items.map(e=>eventRow(e,state.settings)).join("")}</section>`;
+  if(!items.length)return '<button class="open24" data-nav="calendar">Calendario de pagos ›</button>';
+  return `<section class="fd-box dates22"><div class="fd-row"><h2>Próximos pagos</h2><button data-nav="calendar">Calendario ›</button></div>${items.map(e=>eventRow(e,state.settings)).join("")}</section>`;
 }
-export function agenda(state,offset,selected=""){
+export function agenda(state,offset,selected="",listOnly=false){
   const today=todayISO(),start=dateIn(today,offset,1),stop=dateIn(start,1,1),period=monthOf(start);
   const b=book(state,period),s=state.settings;
   const items=events(state,start,1).filter(e=>e.kind==="close"||e.kind==="income"&&period>=monthOf(today));
@@ -58,12 +58,21 @@ export function agenda(state,offset,selected=""){
     items.push({date:m.date,kind:"received",label:m.description||"Ingreso",amount:Math.round(m.amount*100)});
   items.sort((a,b)=>a.date.localeCompare(b.date));
   const day=selected&&monthOf(selected)===period?selected:"";
-  const visible=items.filter(e=>!day||e.date===day);
+  const visible=items.filter(e=>listOnly?e.kind==="bill":!day||e.date===day);
+  const unknown=b.pending.filter(r=>r.undated&&r.kind==="quota"&&monthOf(r.date)===period);
+  const pending=visible.filter(e=>e.kind==="bill");
+  const total=pending.reduce((n,e)=>n+e.r.cents,0);
+  const grouped=visible.map((e,i)=>{
+    const header=listOnly&&visible[i-1]?.date!==e.date?`<h3 class="stamp25">${parseLocalDate(e.date).toLocaleDateString("es-AR",{weekday:"short",day:"numeric",month:"short"})}</h3>`:"";
+    return header+(e.kind==="paid"?paidRow(state,e.r,period):e.kind==="bill"?pendingRow(state,e.r,period):
+      e.kind==="received"?`<div class="pay23"><div class="pair23"><b>${esc(e.label)}</b><b>${fmt(e.amount,s)}</b></div><small>Cobrado · ${short(e.date)}</small></div>`:eventRow(e,s));
+  }).join("");
+  const tabs=`<div class="switch24 pair25"><button data-action="agenda25" data-mode="month" aria-pressed="${!listOnly}">Mes</button><button data-action="agenda25" data-mode="list" aria-pressed="${listOnly}">Por pagar</button></div>`;
   const first=(parseLocalDate(start).getDay()+6)%7,days=Number(shift(stop,-1).slice(-2));
   const legend={bill:"Pendiente",paid:"Pagado",close:"Cierre",income:"Cobro"};
   return `<div class="page-head"><h1>Calendario</h1><button data-nav="month" class="ghost-btn small">Mi mes</button></div>
     <section class="fd-box dates22 book23"><div class="fd-row"><button aria-label="Mes anterior" data-action="cal-month" data-step="-1">‹</button><b>${month(start)}</b><button aria-label="Mes siguiente" data-action="cal-month" data-step="1">›</button></div>
-    <div class="grid22">${[..."LMMJVSD"].map(d=>"<small>"+d+"</small>").join("")}
+    ${tabs}${listOnly?"":`<div class="grid22">${[..."LMMJVSD"].map(d=>"<small>"+d+"</small>").join("")}
     ${Array.from({length:first+days},(_,i)=>{
       if(i<first)return "<span></span>";
       const num=i-first+1,d=dateIn(start,0,num),list=items.filter(e=>e.date===d),kinds=new Set(list.map(e=>e.kind==="received"?"income":e.kind));
@@ -71,8 +80,10 @@ export function agenda(state,offset,selected=""){
     }).join("")}</div>
     <div class="legend23">${Object.entries(legend).map(([k,v])=>`<span><em class="${k}"></em>${v}</span>`).join("")}</div>
     ${day?`<div class="pair23"><strong>${parseLocalDate(day).toLocaleDateString("es-AR",{day:"numeric",month:"long"})}</strong><button data-action="select23" data-day="">Ver mes</button></div>`:""}
-    ${visible.map(e=>e.kind==="paid"?paidRow(state,e.r,period):e.kind==="bill"?pendingRow(state,e.r,period):
-      e.kind==="received"?`<div class="pay23"><div class="pair23"><b>${esc(e.label)}</b><b>${fmt(e.amount,s)}</b></div><small>Cobrado · ${short(e.date)}</small></div>`:eventRow(e,s)).join("")||'<div class="blank23">Sin eventos.</div>'}
+    `}
+    ${pending.length?`<div class="pair23 sum25"><strong>${day?"Por pagar ese día":"Pagos con fecha"}${pending.some(e=>!e.r.cents)?" · parcial":""}</strong><strong>${total?fmt(total,s):"Sin importe"}</strong></div>`:""}
+    ${grouped||(listOnly?"<div class='blank23'>Sin pagos con fecha.</div>":"<div class='blank23'>Sin eventos.</div>")}
+    ${!day&&unknown.length?`<details class="more25"><summary>Cuotas sin fecha · ${fmt(unknown.reduce((n,r)=>n+r.cents,0),s)}</summary>${unknown.map(r=>pendingRow(state,r,period)).join("")}</details>`:""}
     ${period>=monthOf(today)?`<button data-action="add-bill" data-day="${day}" data-period="${period}" class="ghost-btn">+ Agregar factura</button>`:""}</section>`;
 }
 
@@ -242,75 +253,110 @@ function saveBill(app,form){
   app.updateSettings({monthPlan:plan},(paid?"Pago registrado":"Factura pendiente")+(prior&&prior!==n?" · "+((n/prior-1)*100).toLocaleString("es-AR",{maximumFractionDigits:1,signDisplay:"always"})+"%":""));
   window.scrollTo(0,0);
 }
+
 export function cardForms(c={},index=-1,rows=[]){
-  const last=Object.values(c.cycles||{}).sort((a,b)=>b.dueDate.localeCompare(a.dueDate))[0];
-  const latest=last?.settled||rows.some(r=>r.statement&&r.paid&&r.cycle===last)?null:last;
-  return `<details class="editor22" ${index===-1&&!c.id?"open":""}><summary>${c.id?"Actualizar fechas o resumen":"Agregar tarjeta"}</summary>
-    <form class="form-stack" data-form="card22" data-index="${index}">
-      ${picker("card","Tarjeta o resumen")}
+  const latest=Object.values(c.cycles||{}).filter(v=>!v.settled&&!rows.some(r=>r.statement&&r.paid&&r.cycle===v))
+    .sort((a,b)=>a.dueDate.localeCompare(b.dueDate))[0];
+  const title=!c.id?"Agregar tarjeta":latest?.total?"Editar o cargar otro resumen":"Cargar resumen";
+  return `<details class="editor22 editor25" ${index===-1&&!c.id?"open":""}><summary>${title}</summary>
+    <form class="form-stack" data-form="card22" data-original-total="${latest?.total?latest.total/100:' '}" data-index="${index}" autocomplete="off">
       <label>Nombre<input required name="alias" maxlength="30" value="${esc(c.name)}" placeholder="Visa Macro" autocomplete="off"></label>
-      <label>Últimos cuatro dígitos (opcional)<input inputmode="numeric" maxlength="4" autocomplete="off" name="last4" pattern="[0-9]{4}" value="${esc(c.last4)}" placeholder="0000"></label>
-      <div class="two-col"><label>Cierre<input name="close" required type="date" value="${latest?.closing||""}"></label>
-      <label>Vencimiento<input name="due" required type="date" value="${latest?.dueDate||""}"></label></div>
-      <label>Total del resumen${amount("total",latest?.total,"Opcional")}</label>
+      ${picker("card","Leer resumen en este dispositivo")}
+      <label>Total a pagar en ${esc(c.currency||"ARS")}${amount("total",latest?.total,"0,00")}</label>
+      <label>Vencimiento<input name="due" type="date" value="${latest?.dueDate||""}"></label>
       <div data-quota-review hidden></div>
-      <button class="primary-btn" type="submit">Guardar tarjeta</button></form></details>`;
+      <details class="more25"><summary>Datos opcionales</summary>
+        <label>Cierre de este resumen<input name="close" type="date" value="${latest?.closing||""}"></label>
+        <label>Últimos cuatro dígitos<input inputmode="numeric" maxlength="4" autocomplete="off" name="last4" pattern="[0-9]{4}" value="${esc(c.last4)}" placeholder="0000"></label>
+        <label>Próximo cierre confirmado<input type="date" name="nextClose" value="${c.nextClosing&&c.nextClosing>(latest?.closing||todayISO())?c.nextClosing:""}"></label>
+      </details>
+      <div data-next25 hidden></div>
+      <button class="primary-btn" type="submit">${c.id?"Guardar resumen":"Guardar tarjeta"}</button></form></details>`;
 }
 export function cardSummary(c,i,rows,s){
-  const pending=rows.filter(r=>!r.paid&&r.plan.card===c.id);
-  const paid=rows.filter(r=>r.statement&&r.paid&&r.plan.card===c.id).at(-1);
-  const first=pending[0]?.date;
-  const current=Object.values(c.cycles||{}).sort((a,b)=>b.closing.localeCompare(a.closing))[0];
-  const total=list=>fmt(list.reduce((v,r)=>v+r.cents,0),s);
-  const after=pending.filter(r=>!r.statement&&r.plan.purchase>current?.closing);
-  const future=pending.filter(r=>r.date>first&&r.number>1&&!after.includes(r));
-  return `<article class="card22"><div class="fd-row"><strong>${esc(cardName(c))}</strong>${icon("wallet")}</div>
-    <small>${current?"Cierre · "+short(current.closing)+" / Vence · "+short(current.dueDate):"Cierra el "+c.close+" · Vence el "+c.due}</small>
-    ${first?row((pending[0].applied?"Saldo del resumen":pending[0].statement?"Resumen":"Previsto")+" · "+short(first),total(pending.filter(r=>r.date===first))):"<small>Sin pagos pendientes registrados</small>"}
-    ${pending[0]?.applied?row("Ya abonaste",fmt(pending[0].applied,s)):""}
-    ${paid?row("Resumen pagado · "+short(paid.date),fmt(paid.cycle.total,s)):""}
-    ${after.length?row("Compras posteriores al cierre",total(after)):""}
-    ${future.length?row("Cuotas posteriores",total(future)):""}
+  const mine=rows.filter(r=>r.plan.card===c.id);
+  const statements=mine.filter(r=>r.statement&&!r.paid);
+  const paid=mine.filter(r=>r.statement&&r.paid).at(-1);
+  const blanks=Object.values(c.cycles||{}).filter(v=>!v.total&&!v.settled);
+  const due=statements.map(r=>`<div class="pair23"><span>${r.applied?"Saldo pendiente":"A pagar"}</span><strong>${fmt(r.cents,s)}</strong></div>
+    <div class="pair23"><small>${r.date<todayISO()?"Venció el":"Vence el"} ${short(r.date)}</small>
+    <button data-action="pay23" data-id="${esc(r.id)}" data-period="${monthOf(r.date)}">Marcar pagado</button></div>
+    ${r.applied?row("Ya abonaste",fmt(r.applied,s)):""}`).join("");
+  return `<article class="card22 bank25">
+    <h2>${esc(cardName(c))}</h2>${due}
+    ${blanks.map(v=>`<small>Vence el ${short(v.dueDate)} · Falta el importe</small>`).join("")}
+    ${!due&&!blanks.length?paid?`<span class="paid25">${icon("check")} Resumen pagado · ${fmt(paid.cycle.total,s)}</span>`:"<small>Sin resumen cargado</small>":""}
+    ${c.nextClosing&&c.nextClosing>=todayISO()?`<small>Próximo cierre · ${short(c.nextClosing)}</small>`:""}
     ${Object.entries(c.cycles||{}).filter(([,v])=>v.settled).map(([k,v])=>`<button data-action="undo-statement" data-period="${esc(k)}" data-index="${i}">Reabrir resumen · ${short(v.dueDate)}</button>`).join("")}
-    ${first?`<button data-action="pay23" data-id="${esc(pending[0].id)}" data-period="${monthOf(first)}">Registrar pago</button>`:""}
-    ${cardForms(c,i,rows)}
-    ${!rows.some(r=>r.plan.card===c.id)?`<button data-action="remove-card" data-index="${i}">Quitar tarjeta</button>`:""}</article>`;
+    ${cardForms({...c,currency:s.currency},i,rows)}
+    ${!mine.length&&!Object.keys(c.cycles||{}).length?`<button data-action="remove-card" data-index="${i}">Quitar tarjeta</button>`:""}</article>`;
 }
 function saveCard(app,form){
+  if(form.isConnected===false)return;
   const data=Object.fromEntries(new FormData(form)),s=app.state.settings,cards=[...(s.cards||[])];
-  const i=+form.dataset.index,c=cards[i]||{id:crypto.randomUUID()},name=clean(data.alias),last4=data.last4;
-  const closing=data.close,dueDate=data.due,total=Math.round(+data.total*100);
+  const i=+form.dataset.index,c=cards[i]||{id:crypto.randomUUID()},name=clean(data.alias),last4=data.last4||"";
+  const closing=data.close||"",dueDate=data.due||"",total=Math.round(Number(data.total||0)*100);
   if(!name||/\d{5}/.test(name.replace(/\D/g,""))||last4&&!/^\d{4}$/.test(last4))return alert("Usá un nombre sin el número de la tarjeta.");
   if(cards.some(x=>x.id!==c.id&&x.name.toLowerCase()===name.toLowerCase()&&(x.last4||"")===last4))return alert("Esa tarjeta ya existe.");
-  if(!validDate(closing)||!validDate(dueDate)||closing>=dueDate||dueDate>shift(closing,60))return alert("Revisá el cierre y el vencimiento.");
-  const key=monthOf(dueDate),cycles={...c.cycles};
-  const old=cycles[key],id="resumen-"+c.id+"-"+key;
-  const statement=installments(s,app.state.movements).find(r=>r.id===id);
-  if(statement?.applied&&total<statement.applied)return alert("El total es menor que lo que ya registraste como pagado.");
-  if(old?.settled||statement?.paid||app.state.movements.some(m=>m.id===id))return alert("Ese resumen ya está pago. Elegí el próximo período.");
-  if(Object.entries(cycles).some(([k,v])=>k!==key&&monthOf(v.closing)===monthOf(closing)))return alert("Ya hay un resumen para ese cierre. Revisá el período.");
-  if(total&&!confirm("El total del resumen incluye las compras y cuotas de ese vencimiento. ¿Guardar "+fmt(total,s)+"?"))return;
-  if(!total&&old?.total&&!confirm("¿Quitar el total y volver a las cuotas registradas?"))return;
-  cycles[key]={closing,dueDate,total};
-  const value={...c,name,last4,cycles,close:Number(closing.slice(-2)),due:Number(dueDate.slice(-2))};
+  if(!Number.isSafeInteger(total)||total<0)return alert("Revisá el importe del resumen.");
+  const cycles={...c.cycles},key=dueDate.slice(0,7),old=cycles[key];
+  if(dueDate||total||closing){
+    if(!validDate(dueDate))return alert("Elegí cuándo vence este resumen.");
+    if(closing&&(!validDate(closing)||closing>=dueDate||dueDate>shift(closing,60)))return alert("Revisá el cierre y el vencimiento.");
+    const id="resumen-"+c.id+"-"+key;
+    const statement=installments(s,app.state.movements).find(r=>r.id===id);
+    if(statement?.applied&&total<statement.applied)return alert("El total es menor que lo pagado.");
+    if(old?.settled||statement?.paid||app.state.movements.some(m=>m.id===id))return alert("Ese resumen ya está pago. Elegí el próximo período.");
+    if(closing&&Object.entries(cycles).some(([k,v])=>k!==key&&v.closing&&monthOf(v.closing)===monthOf(closing)))return alert("Ya hay un resumen para ese cierre.");
+    if(!total&&old?.total)return alert("Ingresá el total del resumen.");
+    if(old?.total&&(old.total!==total||old.dueDate!==dueDate)&&!confirm("¿Actualizar el resumen que vence el "+short(old.dueDate)+"?"))return;
+    cycles[key]={...old,closing,dueDate,total};
+  }
+  // Si el cierre que se había confirmado ya llegó al resumen actual, queda consumido.
+  const nextClosing=data.nextClose===closing&&closing===c.nextClosing?"":data.nextClose||"";
+  if(nextClosing&&(!validDate(nextClosing)||closing&&nextClosing<=closing))return alert("Revisá el próximo cierre.");
+  // Los datos sugeridos del período siguiente solo se guardan al confirmarlos.
+  if(data.acceptNext&&form.dataset.nextDue){
+    const d=form.dataset.nextDue,k=monthOf(d);
+    if(!dueDate||d<=dueDate||k===key||nextClosing&&nextClosing>=d||cycles[k])return alert("Revisá el próximo vencimiento. No se reemplazó ningún resumen.");
+    cycles[k]={closing:nextClosing,dueDate:d,total:0};
+  }
+  const value={...c,name,last4,cycles,nextClosing};
   if(i>=0)cards[i]=value;else cards.push(value);
   const plans=[...(s.plans||[])];
   for(const el of form.querySelectorAll("[data-quota]:checked")){
     const q=JSON.parse(el.dataset.quota),count=q.count-q.number;
     if(count<=0||!total)continue;
-    const first=dateIn(dueDate,1,value.due);
-    if(plans.some(p=>p.card===c.id&&p.first===first&&p.cents===q.cents*count&&p.count===count))continue;
-    plans.push({id:crypto.randomUUID(),card:c.id,label:"Cuotas del resumen",first,purchase:closing,day:value.due,count,cents:q.cents*count,settled:[]});
+    const first=dateIn(dueDate,1,1);
+    if(plans.some(p=>p.card===c.id&&monthOf(p.first)===monthOf(first)&&p.cents===q.cents*count&&p.count===count))continue;
+    plans.push({id:crypto.randomUUID(),card:c.id,label:"Cuotas del resumen",first,purchase:closing||todayISO(),day:1,count,cents:q.cents*count,settled:[]});
   }
-  app.updateSettings({cards,plans},"Tarjeta guardada");
+  delete app.drafts?.cards;
+  app.updateSettings({cards,plans},total?"Resumen guardado":"Tarjeta guardada");
+}
+export function purchaseDates(date,c){
+  const due=firstDue(date,c);
+  return `<label>Primer resumen<input type="month" name="firstMonth" required value="${due?monthOf(due):""}"></label>
+    <label>Vencimiento si lo sabés<input type="date" name="first" value="${due}"></label>`;
+}
+export function pickPeriod(form,date,c,field){
+  const f=form.elements;
+  if(field==="firstMonth"){
+    f.first.value=c?.cycles?.[f.firstMonth.value]?.dueDate||"";
+  }else if(field==="first"){
+    if(f.first.value)f.firstMonth.value=monthOf(f.first.value);
+  }else{
+    f.first.value=date&&c?firstDue(date,c):"";
+    f.firstMonth.value=monthOf(f.first.value);
+  }
 }
 export function creditFields(settings){
   const cards=settings.cards||[];
   if(!cards.length)return "";
   return `<fieldset class="form-stack credit22" hidden disabled>
     <label>Tarjeta<select name="creditCard" required><option value="">Elegí tu tarjeta</option>${cards.map((c,i)=>`<option value="${i}">${esc(cardName(c))}</option>`).join("")}</select></label>
-    <div class="two-col"><label>Cuotas<input name="count" type="number" min="1" max="120" required value="1"></label>
-    <label>Primer pago<input type="date" name="first" required></label></div><small>Se descuenta al pagar el resumen.</small></fieldset>`;
+    <label>Cuotas<input name="count" type="number" min="1" max="120" required value="1"></label>
+    ${purchaseDates(todayISO(),null)}<small>Se descuenta al pagar el resumen.</small></fieldset>`;
 }
 export function updateCredit(form,s,field){
   const box=form.querySelector(".credit22");
@@ -322,8 +368,8 @@ export function updateCredit(form,s,field){
     const list=s.cards.map((c,i)=>[c.name.toLowerCase(),i]).filter(([name])=>name.includes(f.paymentMethod.value.toLowerCase())||s.cards.length===1);
     if(field==="paymentMethod"||list.length===1)f.creditCard.value=list.length===1?list[0][1]:"";
   }
-  if(field!=="first"&&(["paymentMethod","creditCard","date","quick"].includes(field)||!f.first.value))
-    f.first.value=f.creditCard.value&&f.date.value?firstDue(f.date.value,s.cards[f.creditCard.value]):"";
+  if(["first","firstMonth","paymentMethod","creditCard","date","quick"].includes(field))
+    pickPeriod(form,f.date.value,s.cards[f.creditCard.value],field);
   form.querySelector("[data-bill]").hidden=true;
   form.querySelector("[type=submit]").textContent="Agendar compra en tarjeta";
   return true;
@@ -332,6 +378,15 @@ export function updateCredit(form,s,field){
 const scans=new WeakMap();
 async function scan(app,panel,file,page=1){
   const mode=panel.dataset.read,form=panel.closest("form"),status=panel.querySelector("small");
+  if(mode==="card"){
+    form.dataset.scanned="1";
+    form.querySelector("[data-next25]").hidden=true;
+    form.querySelector("[data-next25]").replaceChildren();
+    form.querySelector("[data-quota-review]").replaceChildren();
+    delete form.dataset.nextDue;
+    setAmount(form.elements.total,"");
+    form.elements.close.value=form.elements.due.value=form.elements.nextClose.value="";
+  }
   const f=form.elements,submit=form.querySelector('[type="submit"]');
   scans.get(panel)?.controller.abort();
   const controller=new AbortController(),token={file,controller,page};
@@ -341,7 +396,7 @@ async function scan(app,panel,file,page=1){
   if(submit)submit.disabled=true;
   status.textContent="Leyendo…";
   try{
-    const {readReceipt}=await import("./receiptReader.js?v=22");
+    const {readReceipt}=await import("./receiptReader.js?v=25");
     if(!ok())return;
     const {fields:b,pages}=await readReceipt(file,{mode,page,today:todayISO(),currency:app.state.settings.currency,signal:controller.signal,report:t=>{if(ok())status.textContent=t;}});
     if(!ok())return;
@@ -365,10 +420,21 @@ async function scan(app,panel,file,page=1){
       app.render();app.root.querySelector(".service22[open]")?.scrollIntoView({block:"center"});return;
     }
     if(mode==="card"){
+      const next=form.querySelector("[data-next25]");
       if(b.name&&!f.alias.value)f.alias.value=b.name;
       if(b.last4&&f.last4.value&&b.last4!==f.last4.value){status.textContent="Los últimos dígitos no coinciden. Revisá la tarjeta.";return;}
       if(b.last4)f.last4.value=b.last4;
-      f.close.value=b.closing;f.due.value=b.due;
+      f.close.value=b.closing||"";f.due.value=b.due||"";
+      f.nextClose.value=b.nextClosing||"";
+      if(b.closing||b.nextClosing||b.last4)f.close.closest("details").open=true;
+      if(b.nextDue&&b.due){
+        form.dataset.nextDue=b.nextDue;next.hidden=false;
+        next.innerHTML=`<label class="switch"><input type="checkbox" name="acceptNext">Confirmar próximo vencimiento · ${formatDate(b.nextDue)}</label>`;
+      }
+      const currency=app.state.settings.currency;
+      const separate=currency==="ARS"&&b.usd?("También hay USD "+(b.usd/100).toLocaleString("es-AR",{minimumFractionDigits:2})+". Se guardan solo pesos."):
+        currency==="USD"&&b.ars?"Se guardan solo dólares.":b.foreign?"Revisá las monedas del resumen.":"";
+      status.textContent=[pages>1?"Página "+page+" de "+pages:"",b.ambiguous?"Hay varios totales. Completá el importe a mano.":b.cents?"Revisá los datos antes de guardar.":"No pude confirmar el total. Completalo a mano.",separate].filter(Boolean).join(" · ");
       setAmount(f.total,b.cents?b.cents/100:"");
       const options=form.querySelector("[data-quota-review]");
       const qs=b.quotas.filter(q=>q.count>q.number);
@@ -398,7 +464,11 @@ async function scan(app,panel,file,page=1){
       if(prev&&b.cents)status.textContent=fmt(prev,app.state.settings)+" → "+fmt(b.cents,app.state.settings)+" · "+check;
     }
   }catch(e){
-    if(ok())status.textContent=e.name==="ReadError"?e.message:"No pude leerlo. Probá otra imagen o completá a mano.";
+    if(ok()){
+      scans.delete(panel);
+      panel.querySelector("[data-pages22]").hidden=true;
+      status.textContent=e.name==="ReadError"?e.message:"No pude leerlo. Probá otra imagen o completá a mano.";
+    }
   }finally{
     clearTimeout(timer);
     if(submit&&form.isConnected&&(!scans.has(panel)||scans.get(panel)===token))submit.disabled=false;
@@ -449,7 +519,11 @@ export function onControlChange(app,el){
     f.mode.value=f.date.value?"exact":f.day.value?"approx":"unknown";switchDate(f.mode);
     return true;
   }
-  if(el.name==="due"&&el.form?.dataset.form==="card22"&&el.defaultValue&&el.value.slice(0,7)!==el.defaultValue.slice(0,7)&&Number(amountValue(el.form.elements.total))===Number(el.form.elements.total.defaultValue))setAmount(el.form.elements.total,"");
+  if(el.name==="due"&&el.form?.dataset.form==="card22"&&el.defaultValue&&monthOf(el.value)!==monthOf(el.defaultValue)){
+    const f=el.form.elements;
+    if(f.close.value===f.close.defaultValue)f.close.value="";
+    if(el.form.dataset.originalTotal===amountValue(f.total))setAmount(f.total,"");
+  }
   return false;
 }
 export function onControlClick(app,btn){
@@ -466,6 +540,8 @@ export function onControlClick(app,btn){
   }else if(action==="prev22"||action==="next22"){
     const token=scans.get(panel);
     if(token)scan(app,panel,token.file,token.page+(action==="prev22"?-1:1));
+  }else if(action==="agenda25"){
+    app.ui.calList=btn.dataset.mode==="list";app.ui.calDay="";app.render();
   }else if(action==="cal-month"){
     app.ui.calDay="";app.ui.calOffset=Math.min(36,Math.max(-36,(app.ui.calOffset||0)+Number(btn.dataset.step)));app.render();
   }else if(action==="add-bill"||action==="seed-bill"){
@@ -523,9 +599,9 @@ export function onControlSubmit(app,form){
   else if(form.dataset.form==="card22")saveCard(app,form);
   else if(form.dataset.form==="expense"&&form.elements.creditCard&&!form.querySelector(".credit22").disabled){
     const f=form.elements;
-    if(!f.creditCard.value||!f.date.value||f.date.value>todayISO()||f.first.value<f.date.value){alert("Revisá la tarjeta y las fechas.");return true;}
+    if(!f.creditCard.value||!f.date.value||f.date.value>todayISO()||!f.firstMonth.value||f.first.value&&f.first.value<f.date.value){alert("Revisá la tarjeta y las fechas.");return true;}
     if(f.recurringEnabled.checked){alert("Elegí cuotas o gasto recurrente.");return true;}
-    const values={card:f.creditCard.value,purchase:f.date.value,count:f.count.value,first:f.first.value,total:amountValue(f.amount),label:clean(f.description.value||f.category.value)};
+    const values={card:f.creditCard.value,purchase:f.date.value,count:f.count.value,first:f.first.value,firstMonth:f.firstMonth.value,total:amountValue(f.amount),label:clean(f.description.value||f.category.value)};
     app.recordCardPurchase(values,true);
   }else return false;
   return true;
@@ -557,6 +633,10 @@ export function syncNotices(app){
       (notices[key]||=[]).push({subject,approx:e.estimated,advance:n===1});
     }
   }
+  // Una invitación mensual, nunca un vencimiento supuesto ni un aviso extra.
+  const check=dateIn(today,Number(today.slice(-2))>1?1:0,1);
+  if((s.cards||[]).some(c=>Object.keys(c.cycles||{}).length&&needsStatement(c,check)))
+    (notices[check]||=[]).push({refresh:true});
   const f=app.margin(),a=f.protected;
   const alert=!a.full||f.pending||f.review?"":a.used?(a.percent<=50?"half":"used"):
     a.risk?"risk":f.free<=a.full/1000?"near":"";
@@ -567,11 +647,11 @@ const draftForms=app=>[...app.root.querySelectorAll('form[data-form="bill22"], f
 export function saveDraft(app){
   if(!app.root.querySelectorAll||app.ui.showAuth||app.ui.guide)return;
   const drafts=app.drafts||={};
-  const list=draftForms(app).map(f=>({
+  const list=draftForms(app).filter(f=>!f.dataset.scanned).map(f=>({
     form:f.dataset.form,idx:f.dataset.index,open:f.closest("details")?.open,
     fields:[...f.elements].filter(el=>el.name&&el.type!=="file"&&el.type!=="submit").map(el=>[el.name,el.value,el.checked])
   }));
-  if(list.length)drafts[app.ui.view]=list;
+  if(list.length)drafts[app.ui.view]=list;else delete drafts[app.ui.view];
 }
 export function restoreDraft(app){
   const draft=app.drafts?.[app.ui.view];
@@ -580,7 +660,7 @@ export function restoreDraft(app){
   for(const f of draftForms(app)){
     const previous=draft.find(x=>f.dataset.form===x.form&&f.dataset.index===x.idx);
     if(!previous)continue;
-    if(previous.open)f.closest("details").open=true;
+    if(previous.open&&f.closest("details"))f.closest("details").open=true;
     for(const [key,value,checked] of previous.fields){
       const input=f.elements[key];
       if(!input)continue;
@@ -589,6 +669,7 @@ export function restoreDraft(app){
       if(input.dataset.datemode!==undefined)switchDate(input);
     }
     if(f.dataset.form==="bill22"){paidField(f);billStatus(f);}
-    if(f.elements.cash?.value)app.quickPurchase(f);
+    if(f.dataset.form==="card22"&&previous.open&&f.elements.close.value)f.elements.close.closest("details").open=true;
+    if(f.elements.cash)app.quickPurchase(f);
   }
 }

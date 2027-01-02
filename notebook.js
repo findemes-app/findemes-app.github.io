@@ -1,10 +1,10 @@
 import {todayISO,parseLocalDate,formatDate} from "./dateUtils.js?v=15";
-import {dateIn,monthOf,validDate} from "./agenda.js?v=23";
-import {book,applyPayment,detachPayment,optionsFor,serviceName,monthlyServices,previousBill,planKey} from "./payments.js?v=23";
+import {dateIn,monthOf,validDate,needsStatement} from "./agenda.js?v=25";
+import {book,applyPayment,detachPayment,optionsFor,serviceName,monthlyServices,previousBill,planKey} from "./payments.js?v=25";
 import {money} from "./calculations.js?v=21";
 import {centsOf,isVariable,profileOf,receivables} from "./finance.js?v=23";
 import {icon} from "./icons.js?v=15";
-import {amountValue} from "./amounts.js?v=1";
+import {amountValue,setAmount} from "./amounts.js?v=1";
 
 const esc=v=>String(v??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 const cash=(state,cents)=>money(cents/100,state.settings.currency);
@@ -17,6 +17,7 @@ const attrs=(r,p)=>`data-id="${esc(r.id)}" data-period="${p}"`;
 const keyAttrs=(r,p)=>`data-key="${esc(r.key)}" data-period="${r.month||p}"`;
 const paymentTitle=r=>r.possible?"Revisar":r.kind==="empty"?"Cargar resumen":"Marcar pagado";
 function caption(r){
+  if(r.undated&&r.kind==="quota")return periodTitle(monthOf(r.date))+" · sin fecha";
   if(r.undated)return "Sin fecha"+(r.overdue?" · "+periodTitle(r.month):"");
   const today=todayISO();
   const prefix=r.estimated?"Estimado · ":r.date<today?"Venció el ":r.date===today?"Vence hoy · ":"Vence el ";
@@ -56,6 +57,7 @@ export function monthView(app){
     <button data-action="period23" data-step="0" aria-label="Volver al mes actual">${periodTitle(p)}</button>
     <button data-action="period23" data-step="1" aria-label="Mes siguiente">›</button></div>
     <div class="tabs23">${tab("pending","Pendientes",b.pending.length,b.scheduled)}${tab("paid","Pagados",b.paid.length,b.spent)}</div>
+    ${!paid&&currentMonth&&(s.cards||[]).some(c=>needsStatement(c,todayISO()))?'<button class="open24" data-nav="cards">Actualizar resumen de tarjeta ›</button>':""}
     ${(paid?b.paid.map(r=>paidRow(state,r,p)):b.pending.map(r=>pendingRow(state,r,p))).join("")||`<div class="blank23">${empty}</div>`}
     ${paid&&b.transfers.length?`<details class="more23"><summary>Con tarjeta · ${b.transfers.length}</summary>${b.transfers.map(r=>paidRow(state,r,p)).join("")}</details>`:""}
     ${!paid&&b.omitted.length?`<details class="more23"><summary>Omitidos · ${b.omitted.length}</summary>${b.omitted.map(r=>`<button data-action="restore23" ${attrs(r,p)}>Recuperar ${esc(r.label)} · ${short(r.date)}</button>`).join("")}</details>`:""}
@@ -134,7 +136,7 @@ export function click(app,button){
   }else if(action==="select23"){
     u.calDay=u.calDay===day?"":day;app.render();
     const legend=app.root.querySelector(".legend23");
-    if(u.calDay&&legend&&legend.getBoundingClientRect().bottom>window.innerHeight-220)legend.scrollIntoView({block:"center"});
+    if(u.calDay&&legend&&legend.getBoundingClientRect().bottom>window.innerHeight-370)legend.scrollIntoView({block:"center"});
   }else if(action==="pay23"){
     const row=book(state,p).pending.find(x=>x.id===id);
     if(!row){app.render();return true;}
@@ -145,8 +147,8 @@ export function click(app,button){
       if(f){
         f.closest("details").open=true;
         const cycle=s.cards[i].cycles[monthOf(row.date)];
-        f.elements.close.value=cycle.closing;f.elements.due.value=cycle.dueDate;
-        f.elements.total.value="";f.scrollIntoView({block:"center"});
+        f.elements.close.value=cycle.closing||"";f.elements.due.value=cycle.dueDate;
+        setAmount(f.elements.total,"");f.scrollIntoView({block:"center"});
       }
     }else{
       u.payment={period:p,id};u.modal="payment";app.render();

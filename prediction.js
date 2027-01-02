@@ -1,4 +1,4 @@
-import {dueForPurchase,matchStatements,reserveHistory,protection} from "./agenda.js?v=23";
+import {confirmedPayment,dueForPurchase,matchStatements,reserveHistory,protection} from "./agenda.js?v=25";
 import { toISODate, formatDate } from "./dateUtils.js?v=15";
 import { daysInCurrentMonth, daysRemainingInMonth, parseLocalDate } from "./dateUtils.js?v=15";
 import { getDashboardMetrics, currentMonthExpenses, currentMonthIncome, historicalDailyAverage, totalByType } from "./calculations.js?v=21";
@@ -209,9 +209,9 @@ export const getPrediction = (movements, settings, reference = new Date(), baseO
   const month = toISODate(reference).slice(0,7);
   for (const row of installments(settings, movements)) {
     if(row.paid||row.date.slice(0,7)>month)continue;
-    monthItems.push({date:row.date,amount:row.cents/100,label:cardLabel(row),estimated:isEstimate(row,settings)});
+    monthItems.push({date:isEstimate(row,settings)?null:row.date,period:month,amount:row.cents/100,label:cardLabel(row),estimated:isEstimate(row,settings)});
     pendingRecurring.push({
-      description: (row.statement?"Resumen de tarjeta":"Tarjeta · cuota " + row.number + "/" + row.plan.count) + " · " + formatDate(row.date),
+      description: (row.statement?"Resumen de tarjeta":"Tarjeta · cuota " + row.number + "/" + row.plan.count) + " · " + (isEstimate(row,settings)?"sin fecha":formatDate(row.date)),
       occurrences: 1, pendingAmount: row.cents / 100
     });
   }
@@ -304,7 +304,7 @@ export function comparePurchase({movements, settings}, offer, reference = new Da
 }
 
 const cardLabel=r=>r.statement?"Resumen · "+r.plan.label:r.plan.label+" · "+r.number+"/"+r.plan.count;
-const isEstimate=(row,s)=>!s.cards?.find(c=>c.id===row.plan.card)?.cycles?.[row.date.slice(0,7)];
+const isEstimate=(row,s)=>!confirmedPayment(row,s);
 
 // Proyección local. El sueldo esperado marca el límite del período, nunca suma saldo.
 export function untilPayday(movements,settings,available,reference=new Date()){
@@ -367,7 +367,7 @@ export function untilPayday(movements,settings,available,reference=new Date()){
       add(today,row.cents,row.provider||row.label,false,true,row.month,row.id);
     }else add(row.date,row.cents,row.provider||row.label,!!row.day,!row.exact||row.variable&&!row.invoiced,row.month,row.id);
   }
-  for(const r of installments(settings,movements))if(!r.paid)add(r.date,r.cents,cardLabel(r),true,isEstimate(r,settings));
+  for(const r of installments(settings,movements))if(!r.paid)add(isEstimate(r,settings)?r.date.slice(0,7)+"-01":r.date,r.cents,cardLabel(r),!isEstimate(r,settings),isEstimate(r,settings));
   const lastDay=new Date(Date.parse(target)-86400000).toISOString().slice(0,10);
   const ledger=recurringLedger(movements,settings,reference,lastDay);
   for(const id of ledger.used)linked.add(id);
@@ -419,11 +419,14 @@ export function cashWindow(movements,settings,metrics,reference=new Date(),extra
   const uncertain=p.planRows.filter(r=>r.uncertain||r.type==="expense"&&r.possible);
   const unpriced=p.planRows.filter(r=>r.type==="expense"&&!r.done&&!r.possible&&!r.cents&&
     (!f?.target||r.date<f.target||!r.day&&r.timing!=="after"));
-  const review=!!(uncertain.length||f?.unknown?.length||unpriced.length);
+  const end=f?.target||toISODate(new Date(reference.getFullYear(),reference.getMonth()+1,1,12));
+  const missingCards=(settings.cards||[]).filter(c=>Object.values(c.cycles||{}).some(v=>
+    v.dueDate<end&&!v.total&&!v.settled));
+  const review=!!(missingCards.length||uncertain.length||f?.unknown?.length||unpriced.length);
   const room=free-(f?.target?(f.pace||0)*span:p.blendedDaily*p.remainingDays);
   const purchaseLimited=p.budget>0&&p.availableNow<room;
   const purchase=purchaseLimited?p.availableNow:room;
-  return {...f,today,items,scheduled,raw,cap,limited,free,recorded,reserve,savings,protected:protection(savings,recorded,free,history),future,span,review,uncertain,unpriced,purchase,purchaseLimited,
+  return {...f,missingCards,today,items,scheduled,raw,cap,limited,free,recorded,reserve,savings,protected:protection(savings,recorded,free,history),future,span,review,uncertain,unpriced,purchase,purchaseLimited,
     cut:Math.max(0,Math.ceil((f?.pace||0)-cap))};
 }
 

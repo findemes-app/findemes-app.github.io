@@ -1,5 +1,5 @@
-import {documentFields} from "./receiptParser.js?v=22";
-import {parseReceipt} from "./receiptParser.js?v=22";
+import {documentFields} from "./receiptParser.js?v=25";
+import {parseReceipt} from "./receiptParser.js?v=25";
 
 // Sólo se solicitan estos recursos públicos e inmutables. Nunca se envía un archivo o su texto.
 // Tesseract.js Core y PDF.js (Apache 2.0), @tesseract.js-data/spa (MIT).
@@ -7,8 +7,8 @@ const assets={
   simd:["tesseract.js-core@7.0.0/tesseract-core-simd-lstm.wasm.js","xYtGpMeWwLivzPd1kdW4dbaJa0XUArvOjKpvU2JEezg="],
   basic:["tesseract.js-core@7.0.0/tesseract-core-lstm.wasm.js","7vX4svjiDhUGgLIK2uxKYLq6/uOtvoqUWDyB/uRuhoA="],
   spanish:["@tesseract.js-data/spa@1.0.0/4.0.0_best_int/spa.traineddata.gz","QL5S+XtdTrdGAHPcH5TNVGsnFQMzwL+FTtfnEy22vOs="],
-  pdf:["pdfjs-dist@5.4.624/legacy/build/pdf.min.mjs","JGsIj0FDWWN+ZAN1Oh6BXKpL0g6cZFvkte9MifQFqvo="],
-  pdfworker:["pdfjs-dist@5.4.624/legacy/build/pdf.worker.min.mjs","iLKaZW7PCxBMLvG2IL4JnFI74qV/J/u4pCvaxrjJpMA="]
+  pdf:["pdfjs-dist@5.6.205/legacy/build/pdf.min.mjs","DSnEhx7/C3LziWgl8mc93337zPgVpwlaXRT1qmj6sOU="],
+  pdfworker:["pdfjs-dist@5.6.205/legacy/build/pdf.worker.min.mjs","f8RCwmjRB9ZWdVJSzzjEIqiOglt/DKqsal9YNk3/QXk="]
 };
 export class ReadError extends Error {}
 function active(signal){if(signal.aborted)throw new DOMException("Cancelado","AbortError");}
@@ -209,7 +209,7 @@ function pdfRows(items,pdf,view){
   return groups.map(g=>g.items.sort((a,b)=>a.x-b.x).map(i=>i.text).join(" ")).join("\n");
 }
 
-async function pdfPage(file,page,signal){
+async function pdfPage(file,page,signal,card){
   const pdf=await loadPDF(signal);
   const data=new Uint8Array(await file.arrayBuffer());
   active(signal);
@@ -222,10 +222,21 @@ async function pdfPage(file,page,signal){
     const sheet=await doc.getPage(page);
     const normal=sheet.getViewport({scale:1});
     const text=pdfRows((await sheet.getTextContent()).items,pdf,normal);
+    const extra=[];
+    // Acotar memoria y trabajo en el celular. Para otras páginas queda el selector.
+    if(card&&page===1){
+      for(const n of new Set([2,3,doc.numPages])){
+        if(n<=1||n>doc.numPages)continue;
+        active(signal);
+        const other=await doc.getPage(n);
+        extra.push(pdfRows((await other.getTextContent()).items,pdf,other.getViewport({scale:1})).slice(0,60000));
+        other.cleanup();
+      }
+    }
     const viewport=sheet.getViewport({scale:scale(normal.width,normal.height)});
     const c=canvas(viewport.width,viewport.height);
     await sheet.render({canvasContext:c.getContext("2d",{willReadFrequently:true}),viewport,annotationMode:0}).promise;
-    return {c,text,pages:doc.numPages};
+    return {c,text,extra,pages:doc.numPages};
   }catch(err){
     if(err.name==="PasswordException")throw new ReadError("El PDF tiene contraseña. Probá con una captura.");
     throw new ReadError("No pude leer el PDF. Probá con una captura.");
@@ -243,14 +254,28 @@ export async function readReceipt(file,{signal,report,today,currency,page=1,turn
     ["RIFF","GIF8"].includes(String.fromCharCode(...start.slice(0,4)))||String.fromCharCode(...start.slice(4,8))==="ftyp";
   if(!pdf&&!image)throw new ReadError("Elegí una foto o un PDF.");
   active(signal);
-  let c,text="",pages=1;
+  let c,text="",extra=[],pages=1;
   try{
     if(pdf){
       report("Abriendo PDF…");
-      ({c,text,pages}=await pdfPage(file,page,signal));
+      ({c,text,extra,pages}=await pdfPage(file,page,signal,mode==="card"));
     }else c=await imageCanvas(file,turn,signal);
     active(signal);
     const thumb=mode?"":preview(c);
+    if(mode==="card"){
+      const parse=source=>documentFields(source,"card",today,currency);
+      const first=text.trim().length>=24?text:await ocr(c,signal,report);
+      const base=parse(first);
+      const sources=typeof first==="string"?first.split("\n"):first;
+      const combined=extra.length?parse([...sources,...extra.flatMap(t=>["---",...t.split("\n")])]):base;
+      if(!base.cents&&!combined.cents&&!combined.ambiguous&&!combined.foreign&&typeof first==="string"&&text.length<180){
+        try{
+          const image=parse(await ocr(c,signal,report));
+          if(image.cents)return {fields:{...combined,...image,due:image.due||base.due,closing:image.closing||base.closing,name:base.name||image.name},pages};
+        }catch{active(signal);}
+      }
+      return {fields:{...combined,name:base.name||combined.name,last4:base.last4||combined.last4},pages};
+    }
     if(mode){
       const source=text.trim().length>=24?text:await ocr(c,signal,report);
       return {fields:documentFields(source,mode,today,currency),pages};

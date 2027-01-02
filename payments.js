@@ -1,7 +1,7 @@
 // Un vencimiento tiene una identidad estable. El dinero sale únicamente de Movimientos.
 import {todayISO,parseLocalDate} from "./dateUtils.js?v=15";
-import {dateIn,monthOf,shift,validDate,cardName} from "./agenda.js?v=23";
-import {monthlyPlan,installments,recurringLedger} from "./prediction.js?v=23";
+import {dateIn,monthOf,shift,validDate,cardName,confirmedPayment} from "./agenda.js?v=25";
+import {monthlyPlan,installments,recurringLedger} from "./prediction.js?v=25";
 import {centsOf,matchesService,invoiceValue} from "./finance.js?v=23";
 
 const endOf=period=>shift(dateIn(period+"-01",1,1),-1);
@@ -80,7 +80,7 @@ export function book(state,period=monthOf(todayISO()),today=todayISO()){
   for(const r of cards)if(!r.paid&&belongs(r.date)){
     const c=s.cards?.find(x=>x.id===r.plan.card);
     pending.push({kind:r.statement?"card":"quota",id:r.id,day:Number(r.date.slice(-2)),date:r.date,
-      label:cardName(c),cents:r.cents,applied:r.applied,total:r.cycle?.total,estimated:!c?.cycles?.[monthOf(r.date)],
+      label:cardName(c),cents:r.cents,applied:r.applied,total:r.cycle?.total,estimated:!confirmedPayment(r,s),undated:!confirmedPayment(r,s),
       sub:r.statement?"Resumen":r.plan.label+" · "+r.number+"/"+r.plan.count});
   }
   for(const c of s.cards||[]){

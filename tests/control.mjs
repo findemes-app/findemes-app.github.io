@@ -62,7 +62,7 @@ test("Pagos parciales anteriores y compras posteriores al cierre",()=>{
  s.movements.push(expense(40000,"cuota-p-0","2027-01-10"));
  assert.equal(margin(s).scheduled,145000);
  assert.equal(firstDue("2027-01-22",c),"2027-02-02");
- assert.equal(firstDue("2027-01-23",c),"2027-03-02");
+ assert.equal(firstDue("2027-01-23",c),"","Sin fecha confirmada después del cierre");
  c.cycles["2027-02"].dueDate="2027-02-05";
  assert.equal(firstDue("2027-01-20",c),"2027-02-05");
  assert.equal(cardName(c),"Visa Macro · 4321");
